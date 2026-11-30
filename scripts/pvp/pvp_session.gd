@@ -63,6 +63,8 @@ var quiz_stats := {
 	"zombie_correct": 0,
 	"zombie_wrong": 0,
 }
+## 纯鼠标一键四选一辅助开关：开启后连数学计算题也会自动生成4个近似数字供鼠标1键点选
+var all_quiz_choice_mode: bool = false
 
 
 func _ready() -> void:
@@ -488,6 +490,117 @@ func _is_keypad_typable(ans: String) -> bool:
 	return true
 
 
+func toggle_all_quiz_choice_mode() -> bool:
+	all_quiz_choice_mode = not all_quiz_choice_mode
+	for side in ["plant", "zombie"]:
+		var cur = current_q.get(side)
+		if cur is Dictionary:
+			current_q[side] = _build_question_entry(str(cur.get("q", "")), str(cur.get("a", "")))
+	bank_changed.emit()
+	return all_quiz_choice_mode
+
+
+func apply_subject_preset_bank(subject_id: String) -> int:
+	var list: Array[Dictionary] = []
+	match subject_id:
+		"math":
+			list = [
+				{"q": "12 × 8 等于多少？", "a": "96"},
+				{"q": "15 × 6 等于多少？", "a": "90"},
+				{"q": "144 ÷ 12 等于多少？", "a": "12"},
+				{"q": "25 × 4 + 18 等于多少？", "a": "118"},
+				{"q": "三角形的内角和是多少度？", "a": "180"},
+				{"q": "直角是多少度？", "a": "90"},
+				{"q": "7 的平方（7×7）等于多少？", "a": "49"},
+				{"q": "9 的平方（9×9）等于多少？", "a": "81"},
+				{"q": "1000 - 365 等于多少？", "a": "635"},
+				{"q": "最小质数是几？", "a": "2"},
+				{"q": "360 ÷ 9 等于多少？", "a": "40"},
+				{"q": "正方形有几条对称轴？", "a": "4"},
+				{"q": "18 + 27 + 32 等于多少？", "a": "77"},
+				{"q": "8 × 125 等于多少？", "a": "1000"},
+				{"q": "16 × 5 等于多少？", "a": "80"},
+				{"q": "24 × 3 等于多少？", "a": "72"},
+				{"q": "81 ÷ 9 + 15 等于多少？", "a": "24"},
+				{"q": "长方形长8宽5，周长是多少？", "a": "26"},
+			]
+		"chinese":
+			list = [
+				{"q": "《静夜思》“举头望明月”下一句首字是？（A.低 B.垂 C.思）", "a": "A"},
+				{"q": "“春眠不觉晓”的作者是谁？（A.李白 B.孟浩然 C.杜甫）", "a": "B"},
+				{"q": "“欲穷千里目”的下一句是？（A.黄河入海流 B.更上一层楼 C.一览众山小）", "a": "B"},
+				{"q": "“谁知盘中餐，粒粒皆辛苦”描写哪种劳动？（A.捕鱼 B.种田 C.织布）", "a": "B"},
+				{"q": "“白毛浮绿水”的下一句是？（A.红掌拨清波 B.曲项向天歌 C.春江水暖鸭先知）", "a": "A"},
+				{"q": "被称为“诗仙”的唐代诗人是？（A.杜甫 B.白居易 C.李白）", "a": "C"},
+				{"q": "《西游记》的作者是谁？（A.罗贯中 B.吴承恩 C.施耐庵）", "a": "B"},
+				{"q": "“飞流直下三千尺”描写的是哪座山？（A.泰山 B.庐山 C.黄山）", "a": "B"},
+				{"q": "成语“亡羊补牢”中“牢”的意思是？（A.监狱 B.牲口圈 C.牢固）", "a": "B"},
+				{"q": "“少壮不努力”的下一句首字是？（A.老 B.徒 C.空）", "a": "A"},
+			]
+		"science":
+			list = [
+				{"q": "中国四大发明中用于辨别方向的是？（A.造纸术 B.指南针 C.火药）", "a": "B"},
+				{"q": "水在标准大气压下沸腾是多少摄氏度？", "a": "100"},
+				{"q": "地球绕太阳公转一圈大约多少天？（A.30 B.365 C.24）", "a": "B"},
+				{"q": "植物光合作用主要靠叶片中的什么色素？（A.叶绿素 B.花青素 C.胡萝卜素）", "a": "A"},
+				{"q": "声音在真空中能传播吗？（A.能 B.不能）", "a": "B"},
+				{"q": "磁铁同极靠近会怎样？（A.相互吸引 B.相互排斥）", "a": "B"},
+				{"q": "人体最大的解毒器官是什么？（A.心脏 B.肝脏 C.胃）", "a": "B"},
+				{"q": "光在同种均匀介质中沿什么传播？（A.直线 B.曲线 C.折线）", "a": "A"},
+				{"q": "太阳系八大行星中离太阳最近的是？（A.金星 B.水星 C.火星）", "a": "B"},
+				{"q": "冰融化成水属于什么过程？（A.吸热 B.放热）", "a": "A"},
+			]
+		"english":
+			list = [
+				{"q": "英语单词 Apple 的中文意思是？（A.香蕉 B.苹果 C.橘子）", "a": "B"},
+				{"q": "英语单词 Sun 的中文意思是？（A.月亮 B.星星 C.太阳）", "a": "C"},
+				{"q": "星期一 Monday 的首字母是？（A.M B.T C.S）", "a": "A"},
+				{"q": "Good morning 用在一天中的什么时候？（A.早上 B.下午 C.晚上）", "a": "A"},
+				{"q": "英语单词 Water 指的是什么？（A.火 B.水 C.风）", "a": "B"},
+				{"q": "英语单词 Green 代表什么颜色？（A.红色 B.绿色 C.蓝色）", "a": "B"},
+				{"q": "Thank you 的礼貌回答是？（A.Sorry B.You're welcome C.Goodbye）", "a": "B"},
+				{"q": "英语单词 Teacher 的意思是？（A.学生 B.医生 C.老师）", "a": "C"},
+				{"q": "一年有 12 个月，英语 Month 意为？（A.星期 B.月份 C.季节）", "a": "B"},
+				{"q": "I ___ a student. 空格应填？（A.am B.is C.are）", "a": "A"},
+			]
+		_:
+			reset_question_bank()
+			return bank.size()
+	set_question_bank(list)
+	return bank.size()
+
+
+func _build_numeric_distractors(true_val_str: String) -> Array[String]:
+	var opts: Array[String] = [true_val_str]
+	if true_val_str.is_valid_int():
+		var v := true_val_str.to_int()
+		var deltas := [-10, -2, -1, 1, 2, 4, 6, 8, 10, 12, -4, -6]
+		deltas.shuffle()
+		for d in deltas:
+			var cand := v + int(d)
+			if v >= 0 and cand < 0:
+				cand = v + absi(int(d)) + 3
+			var s := str(cand)
+			if not opts.has(s):
+				opts.append(s)
+			if opts.size() >= 4:
+				break
+	elif true_val_str.is_valid_float():
+		var fv := true_val_str.to_float()
+		for d in [-1.0, -0.5, 0.5, 1.0, 1.5, 2.0]:
+			var s := str(snappedf(fv + d, 0.1))
+			if not opts.has(s):
+				opts.append(s)
+			if opts.size() >= 4:
+				break
+	while opts.size() < 4:
+		var extra := str(randi_range(1, 99))
+		if not opts.has(extra):
+			opts.append(extra)
+	opts.shuffle()
+	return opts
+
+
 func _build_question_entry(q_str: String, a_str: String) -> Dictionary:
 	var abcd := extract_choices(q_str)
 	if abcd.size() >= 2:
@@ -495,7 +608,7 @@ func _build_question_entry(q_str: String, a_str: String) -> Dictionary:
 
 	var primary_a := a_str.replace("；", "/").replace(";", "/").split("/")[0].strip_edges()
 	if not _is_keypad_typable(primary_a):
-		# 非数字/ABCD 的中文或英文词条题：自动生成 4 个候选项（1真+3干扰），彻底解决同屏双人抢中文输入法痛点
+		# 非数字/ABCD 的中文或英文词条题：自动生成 4 个鼠标点击候选项（1真+3干扰）
 		var pool: Array[String] = []
 		for item in bank:
 			var cand := str(item.get("a", "")).replace("；", "/").replace(";", "/").split("/")[0].strip_edges()
@@ -511,6 +624,9 @@ func _build_question_entry(q_str: String, a_str: String) -> Dictionary:
 			opts.append(pool[i])
 		opts.shuffle()
 		return {"q": q_str, "a": a_str, "choices": opts, "choice_mode": "word"}
+
+	if all_quiz_choice_mode:
+		return {"q": q_str, "a": a_str, "choices": _build_numeric_distractors(primary_a), "choice_mode": "num_choice"}
 
 	return {"q": q_str, "a": a_str, "choices": [], "choice_mode": "keypad"}
 

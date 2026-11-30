@@ -81,11 +81,13 @@ var btn_toggle_secret: Button
 var top_target_opt: OptionButton
 var top_toast_lbl: Label
 var btn_bank_import: Button
+var btn_choice_mode: Button
 var btn_speed: Button
 var btn_pause: Button
 var btn_sfx: Button
 var btn_bgm: Button
 var btn_fullscreen: Button
+var btn_cancel_hand: Button
 
 # 左右答题区控件字典
 var side_ui := {
@@ -271,7 +273,7 @@ func _build_top_bar() -> void:
 	lbl_t1.add_theme_color_override("font_color", Color(1.0, 0.90, 0.35))
 	title_v.add_child(lbl_t1)
 	var lbl_t2 := Label.new()
-	lbl_t2.text = "原版骨骼引擎 · 同屏异题防偷看"
+	lbl_t2.text = "全鼠标操作 · 同屏异题防偷看"
 	lbl_t2.add_theme_font_size_override("font_size", 11)
 	lbl_t2.add_theme_color_override("font_color", Color(0.68, 0.82, 0.94))
 	title_v.add_child(lbl_t2)
@@ -283,21 +285,21 @@ func _build_top_bar() -> void:
 	hbox.add_child(q_wrap)
 
 	var lbl_q := Label.new()
-	lbl_q.text = "场外加题:"
+	lbl_q.text = "加题:"
 	lbl_q.add_theme_font_size_override("font_size", 13)
 	lbl_q.add_theme_color_override("font_color", Color(0.85, 0.93, 1.0))
 	q_wrap.add_child(lbl_q)
 
 	top_q_input = LineEdit.new()
-	top_q_input.placeholder_text = "输入新题目（如：24 × 5 = ?）"
-	top_q_input.custom_minimum_size = Vector2(236, 36)
+	top_q_input.placeholder_text = "新题目(如 24×5=?)"
+	top_q_input.custom_minimum_size = Vector2(182, 36)
 	top_q_input.add_theme_font_size_override("font_size", 14)
 	q_wrap.add_child(top_q_input)
 
 	top_a_input = LineEdit.new()
-	top_a_input.placeholder_text = "标准答案(多解用/)"
+	top_a_input.placeholder_text = "答案(多解用/)"
 	top_a_input.secret = true
-	top_a_input.custom_minimum_size = Vector2(138, 36)
+	top_a_input.custom_minimum_size = Vector2(114, 36)
 	top_a_input.add_theme_font_size_override("font_size", 14)
 	top_a_input.text_submitted.connect(func(_t): _on_add_manual_question())
 	q_wrap.add_child(top_a_input)
@@ -306,8 +308,9 @@ func _build_top_bar() -> void:
 	btn_toggle_secret.text = "显"
 	btn_toggle_secret.icon = ICO_EYE_OPEN
 	btn_toggle_secret.tooltip_text = "显示/隐藏标准答案，防止学生偷看"
-	btn_toggle_secret.custom_minimum_size = Vector2(56, 36)
+	btn_toggle_secret.custom_minimum_size = Vector2(54, 36)
 	btn_toggle_secret.focus_mode = Control.FOCUS_NONE
+	btn_toggle_secret.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn_toggle_secret.pressed.connect(func():
 		top_a_input.secret = not top_a_input.secret
 		btn_toggle_secret.text = "隐" if not top_a_input.secret else "显"
@@ -316,7 +319,7 @@ func _build_top_bar() -> void:
 	q_wrap.add_child(btn_toggle_secret)
 
 	top_target_opt = OptionButton.new()
-	top_target_opt.custom_minimum_size = Vector2(116, 36)
+	top_target_opt.custom_minimum_size = Vector2(110, 36)
 	top_target_opt.add_theme_font_size_override("font_size", 13)
 	top_target_opt.add_item("入共享题库", 0)
 	top_target_opt.add_item("发给植物方", 1)
@@ -326,8 +329,9 @@ func _build_top_bar() -> void:
 	var btn_add_q := Button.new()
 	btn_add_q.text = "录入"
 	btn_add_q.icon = ICO_PLUS
-	btn_add_q.custom_minimum_size = Vector2(78, 36)
+	btn_add_q.custom_minimum_size = Vector2(74, 36)
 	btn_add_q.focus_mode = Control.FOCUS_NONE
+	btn_add_q.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_apply_btn_color(btn_add_q, Color(0.15, 0.50, 0.27), Color(0.36, 0.88, 0.52))
 	btn_add_q.pressed.connect(_on_add_manual_question)
 	q_wrap.add_child(btn_add_q)
@@ -335,11 +339,30 @@ func _build_top_bar() -> void:
 	btn_bank_import = Button.new()
 	btn_bank_import.text = "题库(36题)"
 	btn_bank_import.icon = ICO_FOLDER
-	btn_bank_import.custom_minimum_size = Vector2(134, 36)
+	btn_bank_import.custom_minimum_size = Vector2(126, 36)
 	btn_bank_import.focus_mode = Control.FOCUS_NONE
+	btn_bank_import.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_apply_btn_color(btn_bank_import, Color(0.17, 0.36, 0.62), Color(0.42, 0.70, 0.98))
 	btn_bank_import.pressed.connect(_open_bank_modal)
 	hbox.add_child(btn_bank_import)
+
+	btn_choice_mode = Button.new()
+	btn_choice_mode.text = "全四选一:关"
+	btn_choice_mode.tooltip_text = "开启后连数学计算题也自动生成4个选项，全程只需鼠标单击1下即可作答"
+	btn_choice_mode.custom_minimum_size = Vector2(100, 36)
+	btn_choice_mode.focus_mode = Control.FOCUS_NONE
+	btn_choice_mode.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_choice_mode.add_theme_font_size_override("font_size", 13)
+	btn_choice_mode.pressed.connect(func():
+		var on := PvpSession.toggle_all_quiz_choice_mode()
+		btn_choice_mode.text = "全四选一:开" if on else "全四选一:关"
+		if on:
+			_apply_btn_color(btn_choice_mode, Color(0.18, 0.48, 0.36), Color(0.45, 0.95, 0.68))
+		else:
+			_apply_btn_color(btn_choice_mode, Color(0.18, 0.23, 0.31), Color(0.36, 0.47, 0.62))
+		SoundManager.play_other_SFX("tap")
+	)
+	hbox.add_child(btn_choice_mode)
 
 	top_toast_lbl = Label.new()
 	top_toast_lbl.text = ""
@@ -485,9 +508,9 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 	ui_root.add_child(panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.position = Vector2(11, 9)
-	vbox.size = Vector2(rect.size.x - 22, rect.size.y - 18)
-	vbox.add_theme_constant_override("separation", 6)
+	vbox.position = Vector2(11, 8)
+	vbox.size = Vector2(rect.size.x - 22, rect.size.y - 16)
+	vbox.add_theme_constant_override("separation", 5)
 	panel.add_child(vbox)
 
 	# 1) 阵营标题头 + 答题战绩胶囊
@@ -566,12 +589,12 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 
 	# 4) 高对比度羊皮卷/暗石专属题目框
 	var q_box := PanelContainer.new()
-	q_box.custom_minimum_size = Vector2(0, 114)
-	q_box.add_theme_stylebox_override("panel", _make_box(Color(0.05, 0.08, 0.13, 0.98), accent, 2, 8, 10, 7))
+	q_box.custom_minimum_size = Vector2(0, 98)
+	q_box.add_theme_stylebox_override("panel", _make_box(Color(0.05, 0.08, 0.13, 0.98), accent, 2, 8, 10, 6))
 	vbox.add_child(q_box)
 
 	var q_vbox := VBoxContainer.new()
-	q_vbox.add_theme_constant_override("separation", 5)
+	q_vbox.add_theme_constant_override("separation", 4)
 	q_box.add_child(q_vbox)
 
 	var q_head := HBoxContainer.new()
@@ -588,6 +611,7 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 	btn_skip.icon = ICO_REFRESH
 	btn_skip.custom_minimum_size = Vector2(68, 25)
 	btn_skip.focus_mode = Control.FOCUS_NONE
+	btn_skip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn_skip.add_theme_font_size_override("font_size", 12)
 	btn_skip.pressed.connect(func():
 		PvpSession.next_question(side)
@@ -599,7 +623,7 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 	var lbl_question := Label.new()
 	lbl_question.text = "正在抽取题目..."
 	lbl_question.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_question.custom_minimum_size = Vector2(0, 70)
+	lbl_question.custom_minimum_size = Vector2(0, 56)
 	lbl_question.add_theme_font_size_override("font_size", 17)
 	lbl_question.add_theme_color_override("font_color", Color(1.0, 0.99, 0.94))
 	q_vbox.add_child(lbl_question)
@@ -616,7 +640,7 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 	vbox.add_child(ans_hbox)
 
 	var ans_input := LineEdit.new()
-	ans_input.placeholder_text = "输入植物方答案 [F1/Tab聚焦]" if is_plant else "输入僵尸方答案 [F2聚焦]"
+	ans_input.placeholder_text = "鼠标点击下方选项或数字键..."
 	ans_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ans_input.custom_minimum_size = Vector2(0, 42)
 	ans_input.add_theme_font_size_override("font_size", 17)
@@ -628,6 +652,7 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 	btn_submit.icon = ICO_CHECK
 	btn_submit.custom_minimum_size = Vector2(104, 42)
 	btn_submit.focus_mode = Control.FOCUS_NONE
+	btn_submit.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_apply_btn_color(
 		btn_submit,
 		Color(0.15, 0.55, 0.28) if is_plant else Color(0.46, 0.22, 0.68),
@@ -646,14 +671,14 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 	fb_row.add_child(fb_icon)
 
 	var lbl_feedback := Label.new()
-	lbl_feedback.text = "答对1题即可永久解锁目标卡牌！"
+	lbl_feedback.text = "鼠标点击作答，答对1题永久解锁目标卡！"
 	lbl_feedback.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl_feedback.clip_text = true
 	lbl_feedback.add_theme_font_size_override("font_size", 13)
 	lbl_feedback.add_theme_color_override("font_color", Color(0.80, 0.90, 0.98))
 	fb_row.add_child(lbl_feedback)
 
-	# 8) 4x5 课堂大屏双人免抢焦点全功能触控键盘（支持整数/小数/负数/分数/ABCD）
+	# 8) 4x5 纯鼠标点按数字与选项键盘（全程无需触碰物理键盘）
 	var pad_grid := GridContainer.new()
 	pad_grid.columns = 5
 	pad_grid.add_theme_constant_override("h_separation", 4)
@@ -672,6 +697,7 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 		kb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		kb.custom_minimum_size = Vector2(0, 34)
 		kb.focus_mode = Control.FOCUS_NONE
+		kb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		kb.add_theme_font_size_override("font_size", 13 if k_txt.length() >= 2 else 15)
 		if k_txt in ["A", "B", "C", "D"]:
 			_apply_btn_color(kb, Color(0.18, 0.32, 0.50), Color(0.42, 0.68, 0.95))
@@ -682,7 +708,7 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 		kb.pressed.connect(_on_keypad_pressed.bind(side, k_txt))
 		pad_grid.add_child(kb)
 
-	# 9) 底部阵营快捷战术区
+	# 9) 底部纯鼠标战术操作区
 	if not is_plant:
 		zombie_row_buttons.clear()
 		var row_bar := HBoxContainer.new()
@@ -694,6 +720,7 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 			rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			rb.custom_minimum_size = Vector2(0, 36)
 			rb.focus_mode = Control.FOCUS_NONE
+			rb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			rb.add_theme_font_size_override("font_size", 13)
 			_apply_btn_color(rb, Color(0.30, 0.16, 0.46), Color(0.68, 0.40, 0.92))
 			var row_idx := r
@@ -705,22 +732,28 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 			zombie_row_buttons.append(rb)
 
 		var lbl_z_hint := Label.new()
-		lbl_z_hint.text = "部署：点选上方僵尸卡 → 点草坪右半区或【放1~5行】\n键盘：U/I/O/P/J/K/L 选卡 · ↑↓选行 · ←投放"
+		lbl_z_hint.text = "纯鼠标部署：点击上方已解锁僵尸卡 → 直接点击草坪右侧紫色区域任意行，或点击上方【放1~5行】投放（右键取消选中）"
 		lbl_z_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lbl_z_hint.add_theme_font_size_override("font_size", 11)
 		lbl_z_hint.add_theme_color_override("font_color", Color(0.80, 0.72, 0.92))
 		vbox.add_child(lbl_z_hint)
 	else:
-		var hint_panel := PanelContainer.new()
-		hint_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		hint_panel.add_theme_stylebox_override("panel", _make_box(Color(0.05, 0.10, 0.07, 0.90), Color(0.22, 0.48, 0.30), 1, 6, 8, 5))
-		vbox.add_child(hint_panel)
+		btn_cancel_hand = Button.new()
+		btn_cancel_hand.text = "放下当前选中的卡牌 / 铲子（或按鼠标右键）"
+		btn_cancel_hand.icon = ICO_CROSS
+		btn_cancel_hand.custom_minimum_size = Vector2(0, 32)
+		btn_cancel_hand.focus_mode = Control.FOCUS_NONE
+		btn_cancel_hand.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		btn_cancel_hand.add_theme_font_size_override("font_size", 12)
+		btn_cancel_hand.pressed.connect(func(): game.clear_hand_selection())
+		vbox.add_child(btn_cancel_hand)
+
 		var lbl_p_hint := Label.new()
-		lbl_p_hint.text = "部署：点选上方植物卡 → 点左半场 1~5 列草坪种植\n键盘：1~7 选卡 · WASD 移格 · 空格种植 · F 铲除\n机制：同行无僵尸阻挡时，植物火力直击僵尸水晶！"
+		lbl_p_hint.text = "纯鼠标部署：点击上方已解锁植物卡 → 点击左侧绿区草坪（1~5列）种植；点铲子再点植物可铲除。同行无僵尸时子弹直击僵尸水晶！"
 		lbl_p_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lbl_p_hint.add_theme_font_size_override("font_size", 11)
 		lbl_p_hint.add_theme_color_override("font_color", Color(0.76, 0.94, 0.80))
-		hint_panel.add_child(lbl_p_hint)
+		vbox.add_child(lbl_p_hint)
 
 	side_ui[side] = {
 		"score": lbl_score,
@@ -828,7 +861,7 @@ func _refresh_side_question(side: String) -> void:
 	var cmode := str(cur.get("choice_mode", "keypad"))
 	if choices.size() >= 2:
 		var lbl_fast := Label.new()
-		lbl_fast.text = "秒选:" if cmode == "abcd" else "候选:"
+		lbl_fast.text = "秒点:"
 		lbl_fast.add_theme_font_size_override("font_size", 12)
 		lbl_fast.add_theme_color_override("font_color", Color(0.88, 0.94, 1.0))
 		cbox.add_child(lbl_fast)
@@ -836,11 +869,12 @@ func _refresh_side_question(side: String) -> void:
 			var b := Button.new()
 			b.text = ("选 " + str(opt)) if cmode == "abcd" else str(opt)
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			b.custom_minimum_size = Vector2(0, 30)
+			b.custom_minimum_size = Vector2(0, 32)
 			b.focus_mode = Control.FOCUS_NONE
+			b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			b.clip_text = true
-			b.add_theme_font_size_override("font_size", 13)
-			_apply_btn_color(b, Color(0.20, 0.36, 0.58), Color(0.48, 0.76, 1.0))
+			b.add_theme_font_size_override("font_size", 14)
+			_apply_btn_color(b, Color(0.20, 0.38, 0.62), Color(0.52, 0.80, 1.0))
 			b.pressed.connect(func():
 				(ui["input"] as LineEdit).text = str(opt)
 				_submit_side_answer(side)
@@ -848,9 +882,9 @@ func _refresh_side_question(side: String) -> void:
 			cbox.add_child(b)
 	else:
 		var lbl_tip := Label.new()
-		lbl_tip.text = "◆ 数字计算题：支持触控软键盘或外接键盘作答"
+		lbl_tip.text = "◆ 鼠标点按下方数字键作答（顶栏可切全四选一）"
 		lbl_tip.add_theme_font_size_override("font_size", 12)
-		lbl_tip.add_theme_color_override("font_color", Color(0.66, 0.78, 0.90))
+		lbl_tip.add_theme_color_override("font_color", Color(0.68, 0.82, 0.94))
 		cbox.add_child(lbl_tip)
 	_refresh_quiz_scores()
 
@@ -927,7 +961,7 @@ func _build_center_arena_hud() -> void:
 	shovel_holder.add_child(shovel_icon_rect)
 
 	var sh_hk := Label.new()
-	sh_hk.text = "铲[F]"
+	sh_hk.text = "铲子"
 	sh_hk.position = Vector2(2, 53)
 	sh_hk.size = Vector2(62, 17)
 	sh_hk.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -943,7 +977,7 @@ func _build_center_arena_hud() -> void:
 	btn_shovel.flat = true
 	btn_shovel.focus_mode = Control.FOCUS_NONE
 	btn_shovel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn_shovel.tooltip_text = "铲除已种植的植物 (快捷键 F)"
+	btn_shovel.tooltip_text = "鼠标点击拿起铲子，再点草坪上的植物即可铲除（右键放下）"
 	btn_shovel.pressed.connect(func():
 		_release_text_focus()
 		game.toggle_pvp_shovel()
@@ -1112,7 +1146,7 @@ func _style_embedded_card_when_ready(card: Card, side: String, show_cost: bool, 
 		card.ready.connect(apply_fn, CONNECT_ONE_SHOT)
 
 
-func _create_authentic_card_widget(side: String, cid: int, hotkey: String) -> Dictionary:
+func _create_authentic_card_widget(side: String, cid: int, _hotkey: String) -> Dictionary:
 	var root := Control.new()
 	root.custom_minimum_size = Vector2(50, 70)
 	root.size = Vector2(50, 70)
@@ -1126,19 +1160,6 @@ func _create_authentic_card_widget(side: String, cid: int, hotkey: String) -> Di
 			native_card._cool_mask.visible = false
 		if is_instance_valid(native_card.short_cut):
 			native_card.short_cut.visible = false
-
-	# 左上角精致快捷键角标
-	var hk_bg := PanelContainer.new()
-	hk_bg.position = Vector2(2, 2)
-	hk_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hk_bg.add_theme_stylebox_override("panel", _make_box(Color(0.05, 0.08, 0.12, 0.82), Color(0.85, 0.78, 0.35, 0.75), 1, 3, 3, 0))
-	root.add_child(hk_bg)
-	var hk_lbl := Label.new()
-	hk_lbl.text = hotkey
-	hk_lbl.add_theme_font_size_override("font_size", 9)
-	hk_lbl.add_theme_color_override("font_color", Color(1.0, 0.96, 0.50))
-	hk_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hk_bg.add_child(hk_lbl)
 
 	# 冷却进度帘幕 + 倒计时秒数
 	var cd_mask := ColorRect.new()
@@ -1517,7 +1538,7 @@ func _create_global_tuning_card(title: String, dict_ref: Dictionary, fields: Arr
 func _create_spin_field(dict_ref: Dictionary, field_key: String, label_txt: String, min_v: float, max_v: float, step_v: float) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 4)
+	row.add_theme_constant_override("separation", 3)
 
 	var lbl := Label.new()
 	lbl.text = label_txt
@@ -1526,21 +1547,53 @@ func _create_spin_field(dict_ref: Dictionary, field_key: String, label_txt: Stri
 	lbl.add_theme_color_override("font_color", Color(0.84, 0.90, 0.97))
 	row.add_child(lbl)
 
-	var sb := SpinBox.new()
-	sb.min_value = min_v
-	sb.max_value = max_v
-	sb.step = step_v
-	sb.rounded = (step_v >= 1.0)
-	sb.value = float(dict_ref.get(field_key, min_v))
-	sb.custom_minimum_size = Vector2(96, 26)
-	sb.value_changed.connect(func(val: float):
-		if _is_rebuilding_tuning:
-			return
-		dict_ref[field_key] = int(roundi(val)) if step_v >= 1.0 else snappedf(val, 0.01)
-		PvpSession.save_stats()
-		lbl_tuning_status.text = "★ 已实时更新【%s = %s】" % [label_txt, str(dict_ref[field_key])]
+	var is_int := (step_v >= 1.0)
+	var cur_val := float(dict_ref.get(field_key, min_v))
+
+	var btn_dec := Button.new()
+	btn_dec.text = "-"
+	btn_dec.custom_minimum_size = Vector2(24, 26)
+	btn_dec.focus_mode = Control.FOCUS_NONE
+	btn_dec.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_dec.add_theme_font_size_override("font_size", 14)
+	_apply_btn_color(btn_dec, Color(0.28, 0.18, 0.22), Color(0.62, 0.38, 0.46))
+	row.add_child(btn_dec)
+
+	var val_box := LineEdit.new()
+	val_box.custom_minimum_size = Vector2(56, 26)
+	val_box.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	val_box.add_theme_font_size_override("font_size", 12)
+	val_box.text = str(roundi(cur_val)) if is_int else ("%.2f" % cur_val).trim_suffix("0").trim_suffix(".")
+	row.add_child(val_box)
+
+	var btn_inc := Button.new()
+	btn_inc.text = "+"
+	btn_inc.custom_minimum_size = Vector2(24, 26)
+	btn_inc.focus_mode = Control.FOCUS_NONE
+	btn_inc.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_inc.add_theme_font_size_override("font_size", 14)
+	_apply_btn_color(btn_inc, Color(0.16, 0.36, 0.26), Color(0.38, 0.78, 0.56))
+	row.add_child(btn_inc)
+
+	var apply_val := func(new_raw: float):
+		var clamped := clampf(new_raw, min_v, max_v)
+		var final_v = int(roundi(clamped)) if is_int else snappedf(clamped, 0.01)
+		dict_ref[field_key] = final_v
+		val_box.text = str(final_v)
+		if not _is_rebuilding_tuning:
+			PvpSession.save_stats()
+			lbl_tuning_status.text = "★ 鼠标已调【%s = %s】" % [label_txt, str(final_v)]
+			SoundManager.play_other_SFX("tap")
+
+	btn_dec.pressed.connect(func(): apply_val.call(float(dict_ref.get(field_key, min_v)) - step_v))
+	btn_inc.pressed.connect(func(): apply_val.call(float(dict_ref.get(field_key, min_v)) + step_v))
+	val_box.text_submitted.connect(func(txt: String):
+		if txt.is_valid_float():
+			apply_val.call(txt.to_float())
+			_release_text_focus()
+		else:
+			val_box.text = str(dict_ref.get(field_key, min_v))
 	)
-	row.add_child(sb)
 	return row
 
 
@@ -1592,34 +1645,58 @@ func _build_modals_and_dialogs() -> void:
 	bm_v.add_child(bm_desc)
 
 	var bm_file_row := HBoxContainer.new()
-	bm_file_row.add_theme_constant_override("separation", 10)
+	bm_file_row.add_theme_constant_override("separation", 8)
 	bm_v.add_child(bm_file_row)
 
 	var btn_pick_file := Button.new()
-	btn_pick_file.text = "选择电脑上的题库文件 (.txt / .csv / .json)"
+	btn_pick_file.text = "鼠标选择本地题库文件 (.txt/.csv/.json)"
 	btn_pick_file.icon = ICO_FOLDER
-	btn_pick_file.custom_minimum_size = Vector2(340, 38)
+	btn_pick_file.custom_minimum_size = Vector2(310, 36)
+	btn_pick_file.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_apply_btn_color(btn_pick_file, Color(0.18, 0.42, 0.68), Color(0.45, 0.76, 1.0))
 	btn_pick_file.pressed.connect(func(): file_dialog_bank.popup_centered(Vector2i(800, 520)))
 	bm_file_row.add_child(btn_pick_file)
-
-	var btn_reset_bank := Button.new()
-	btn_reset_bank.text = "恢复内置 36 道全科题库"
-	btn_reset_bank.icon = ICO_REFRESH
-	btn_reset_bank.custom_minimum_size = Vector2(220, 38)
-	_apply_btn_color(btn_reset_bank, Color(0.45, 0.25, 0.15), Color(0.88, 0.54, 0.30))
-	btn_reset_bank.pressed.connect(func():
-		PvpSession.reset_question_bank()
-		_populate_bank_editor()
-		lbl_bank_modal_status.text = "★ 已恢复内置 36 道全科题库！"
-	)
-	bm_file_row.add_child(btn_reset_bank)
 
 	lbl_bank_modal_status = Label.new()
 	lbl_bank_modal_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl_bank_modal_status.add_theme_font_size_override("font_size", 14)
 	lbl_bank_modal_status.add_theme_color_override("font_color", Color(0.44, 0.98, 0.58))
 	bm_file_row.add_child(lbl_bank_modal_status)
+
+	# 内置 5 套课堂分科题库：鼠标单击 1 下免打字直接切题库！
+	var subj_row := HBoxContainer.new()
+	subj_row.add_theme_constant_override("separation", 8)
+	bm_v.add_child(subj_row)
+	var lbl_subj := Label.new()
+	lbl_subj.text = "鼠标一键切换内置分科题库:"
+	lbl_subj.add_theme_font_size_override("font_size", 13)
+	lbl_subj.add_theme_color_override("font_color", Color(1.0, 0.90, 0.38))
+	subj_row.add_child(lbl_subj)
+
+	var subj_defs := [
+		["all", "全科综合(36题)"],
+		["math", "数学速算(18题)"],
+		["chinese", "语文古诗(10题)"],
+		["science", "自然科学(10题)"],
+		["english", "英语词汇(10题)"],
+	]
+	for sd in subj_defs:
+		var sb_btn := Button.new()
+		sb_btn.text = sd[1]
+		sb_btn.custom_minimum_size = Vector2(132, 32)
+		sb_btn.focus_mode = Control.FOCUS_NONE
+		sb_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		sb_btn.add_theme_font_size_override("font_size", 13)
+		_apply_btn_color(sb_btn, Color(0.22, 0.30, 0.44), Color(0.48, 0.68, 0.96))
+		var skey: String = sd[0]
+		var sname: String = sd[1]
+		sb_btn.pressed.connect(func():
+			var cnt := PvpSession.apply_subject_preset_bank(skey)
+			_populate_bank_editor()
+			lbl_bank_modal_status.text = "★ 已切换至【%s】（共 %d 题）！" % [sname, cnt]
+			SoundManager.play_other_SFX("points")
+		)
+		subj_row.add_child(sb_btn)
 
 	bank_text_edit = TextEdit.new()
 	bank_text_edit.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1655,7 +1732,7 @@ func _build_modals_and_dialogs() -> void:
 	var gm_head := HBoxContainer.new()
 	gm_v.add_child(gm_head)
 	var gm_title := Label.new()
-	gm_title.text = "★ 植物大战僵尸 · 课堂双人答题 PVP 玩法与快捷键指南"
+	gm_title.text = "★ 植物大战僵尸 · 课堂双人 PVP 全鼠标操作指南"
 	gm_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gm_title.add_theme_font_size_override("font_size", 21)
 	gm_title.add_theme_color_override("font_color", Color(1.0, 0.90, 0.36))
@@ -1678,18 +1755,19 @@ func _build_modals_and_dialogs() -> void:
 2. 植物种在草坪左半场（第 1~5 列）后会常态向右侧开火：
    · 若该行有僵尸推进，僵尸会优先替水晶挡下子弹与投掷物！
    · 若该行没有僵尸阻挡（画面出现“空行直击水晶”提示），植物子弹与西瓜/玉米会直接轰击右侧僵尸水晶扣血！
-3. 僵尸从右半场（第 6~9 列）向左推进，突破植物防线抵达左底线后将持续啃咬/重砸左侧植物水晶！
+3. 僵尸从右半场向左推进，突破植物防线抵达左底线后将持续啃咬/重砸左侧植物水晶！
 
 【二、模式 A 答题解锁机制（单机异题防偷看）】
 1. 左右双方同时抽取不同题目，互不雷同。
-2. 开局双方 7 张卡牌默认处于锁定状态；每答对 1 题即可永久解锁当前目标卡并获赠启动资源（答错不解锁）。
-3. 点击顶部任意未解锁卡牌可随时切换“优先想解锁哪张王牌”；7 张卡全部解锁后，继续答题每次直接奖励大量阳光/大脑！
+2. 开局双方 7 张卡牌默认锁定；每答对 1 题即可永久解锁当前目标卡并获赠启动资源（答错不解锁）。
+3. 鼠标点击顶部任意未解锁卡可随时切换“优先想解锁哪张王牌”；7 张卡全部解锁后，继续答题每次直接奖励大量阳光/大脑！
 
-【三、同屏双人推荐操作方式（零冲突）】
-· 教室触控大屏（希沃/鸿合）：两名同学分站左右两侧，直接触控各自面板的选项/数字软键盘与卡牌草坪，互不抢焦点！
-· 单台电脑（左键盘 + 右鼠标）：
-  - 植物方（键盘）：按 [F1/Tab] 聚焦左答题框回车交卷；按 [1~7] 选植物卡，[W/A/S/D] 移格，[空格] 种植，[F] 铲除。
-  - 僵尸方（鼠标）：点击右侧答题板与顶部僵尸卡，再点草坪右半区或右侧【放1~5行】按钮投放（也可按 U/I/O/P/J/K/L + ↑↓ + ←）。"""
+【三、100% 全鼠标 / 大屏触控操作流程（无需触碰物理键盘）】
+1. 鼠标答题：选择题与中文题直接点击选项秒答；计算题用鼠标点按面板上的数字键（或开启顶栏【全四选一:开】实现全题 1 键秒点）！
+2. 种植植物：鼠标点击顶部已解锁植物卡 → 点击草坪左半场绿色区域（第 1~5 列）即可种植；点【铲子】再点植物即可铲除。
+3. 投放僵尸：鼠标点击顶部已解锁僵尸卡 → 直接点击草坪右半场紫色区域任意行（或右侧面板【放1~5行】）即可出兵。
+4. 取消选卡：鼠标右键点击任意处，或左键点击左侧面板【放下当前选中的卡牌/铲子】按钮，即可随时取消选中！
+5. 场外改数：底部专门数值面板每一项均配有鼠标【-】【+】微调按钮及 4 套课堂一键预设，全程零键盘操作！"""
 	gm_v.add_child(gm_body)
 
 	# 3) 游戏胜负结算弹窗（含原版旋转圣光 + 金杯）
@@ -1855,6 +1933,27 @@ func _refresh_all_state() -> void:
 		shovel_holder.add_theme_stylebox_override("panel", _make_box(Color(0.85, 0.22, 0.22, 0.35), Color(1.0, 0.88, 0.25), 3, 6, 0, 0))
 	else:
 		shovel_holder.add_theme_stylebox_override("panel", _make_box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 6, 0, 0))
+
+	# 当前鼠标手持状态提示按钮
+	if is_instance_valid(btn_cancel_hand):
+		if game.is_shovel_selected:
+			btn_cancel_hand.disabled = false
+			btn_cancel_hand.text = "点击放下【铲子】（或按鼠标右键）"
+			_apply_btn_color(btn_cancel_hand, Color(0.55, 0.22, 0.20), Color(1.0, 0.86, 0.28))
+		elif game.selected_plant_id != -1:
+			var pn := str(PvpSession.cfg["plants"][str(game.selected_plant_id)].get("name", "植物"))
+			btn_cancel_hand.disabled = false
+			btn_cancel_hand.text = "点击放下【%s】（或右键）" % pn
+			_apply_btn_color(btn_cancel_hand, Color(0.18, 0.46, 0.26), Color(0.45, 0.98, 0.60))
+		elif game.selected_zombie_id != -1:
+			var zn := str(PvpSession.cfg["zombies"][str(game.selected_zombie_id)].get("name", "僵尸"))
+			btn_cancel_hand.disabled = false
+			btn_cancel_hand.text = "点击放下【%s】（或右键）" % zn
+			_apply_btn_color(btn_cancel_hand, Color(0.42, 0.20, 0.62), Color(0.88, 0.56, 1.0))
+		else:
+			btn_cancel_hand.disabled = true
+			btn_cancel_hand.text = "当前未拿起卡牌（鼠标点上方卡牌即可出战）"
+			_apply_btn_color(btn_cancel_hand, Color(0.12, 0.16, 0.20), Color(0.26, 0.34, 0.42), Color(0.62, 0.70, 0.78))
 
 	# 僵尸选卡时联动高亮右侧 1~5 行投放按钮
 	var z_sel := (game.selected_zombie_id != -1)

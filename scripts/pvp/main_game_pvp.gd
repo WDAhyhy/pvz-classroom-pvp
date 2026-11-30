@@ -307,26 +307,29 @@ func _draw_zone_overlay() -> void:
 			zone_overlay.draw_rect(Rect2(hovered_cell.global_position, hovered_cell.size), fill_c, true)
 			zone_overlay.draw_rect(Rect2(hovered_cell.global_position, hovered_cell.size), border_c, false, 3.0)
 
-	# 4. 选中僵尸卡时高亮右侧第6~9列投放行带
+	# 4. 选中僵尸卡时高亮右侧第6~9列及右侧街道投放行带（纯鼠标全覆盖）
 	if selected_zombie_id != -1:
-		zone_overlay.draw_rect(Rect2(446, 82, 4 * 80 - 2, 5 * 99), Color(0.75, 0.38, 0.98, 0.14), true)
-		var target_r := -1
-		if is_instance_valid(hovered_cell) and hovered_cell.row_col.y > PLANT_MAX_COL:
-			target_r = hovered_cell.row_col.x
-		elif kb_zombie_active:
-			target_r = kb_zombie_row
+		zone_overlay.draw_rect(Rect2(446, 82, 410, 5 * 99), Color(0.75, 0.38, 0.98, 0.14), true)
+		var target_r := _get_mouse_zombie_lane()
 		if target_r >= 0 and target_r < 5:
 			var c5: PlantCell = plant_cell_manager.all_plant_cells[target_r][5]
 			var c8: PlantCell = plant_cell_manager.all_plant_cells[target_r][8]
-			var band := Rect2(c5.global_position, Vector2(c8.global_position.x + c8.size.x - c5.global_position.x, c8.size.y))
-			zone_overlay.draw_rect(band, Color(0.82, 0.42, 1.0, 0.22), true)
-			zone_overlay.draw_rect(Rect2(c8.global_position, c8.size), Color(0.92, 0.58, 1.0, 0.96), false, 3.0)
-			zone_overlay.draw_string(FONT_PVZ, c8.global_position + Vector2(6, c8.size.y * 0.55), "<< 放第%d行" % (target_r + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.92, 0.40))
+			var band := Rect2(c5.global_position, Vector2(852.0 - c5.global_position.x, c8.size.y))
+			zone_overlay.draw_rect(band, Color(0.82, 0.42, 1.0, 0.24), true)
+			zone_overlay.draw_rect(band, Color(0.92, 0.58, 1.0, 0.96), false, 3.0)
+			zone_overlay.draw_string(FONT_PVZ, c8.global_position + Vector2(6, c8.size.y * 0.55), "<< 点击放第%d行" % (target_r + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.92, 0.40))
 
-	# 5. 植物键盘独立光标框
-	if kb_plant_active and (selected_plant_id != -1 or is_shovel_selected):
-		var kc: PlantCell = plant_cell_manager.all_plant_cells[kb_plant_row][kb_plant_col]
-		zone_overlay.draw_rect(Rect2(kc.global_position + Vector2(3, 3), kc.size - Vector2(6, 6)), Color(1.0, 0.88, 0.2, 0.95), false, 3.0)
+
+func _get_mouse_zombie_lane() -> int:
+	if is_instance_valid(hovered_cell) and hovered_cell.row_col.y > PLANT_MAX_COL:
+		return hovered_cell.row_col.x
+	var mp := get_global_mouse_position()
+	if mp.x >= 446.0 and mp.x <= 915.0 and mp.y >= 80.0 and mp.y <= 586.0:
+		for r in range(5):
+			var c0: PlantCell = plant_cell_manager.all_plant_cells[r][0]
+			if mp.y >= c0.global_position.y and mp.y <= c0.global_position.y + c0.size.y + 4.0:
+				return r
+	return -1
 
 
 func _draw_fx_overlay() -> void:
@@ -364,10 +367,13 @@ func _process(delta: float) -> void:
 	if is_instance_valid(cursor_preview):
 		if selected_plant_id != -1 and is_instance_valid(hovered_cell) and hovered_cell.row_col.y <= PLANT_MAX_COL:
 			cursor_preview.global_position = hovered_cell.global_position + Vector2(hovered_cell.size.x * 0.5, hovered_cell.size.y * 0.62)
-		elif selected_zombie_id != -1 and is_instance_valid(hovered_cell) and hovered_cell.row_col.y > PLANT_MAX_COL:
-			var hr := hovered_cell.row_col.x
-			var c8: PlantCell = plant_cell_manager.all_plant_cells[hr][8]
-			cursor_preview.global_position = c8.global_position + Vector2(c8.size.x * 0.55, c8.size.y * 0.58)
+		elif selected_zombie_id != -1:
+			var zr := _get_mouse_zombie_lane()
+			if zr >= 0:
+				var c8: PlantCell = plant_cell_manager.all_plant_cells[zr][8]
+				cursor_preview.global_position = c8.global_position + Vector2(c8.size.x * 0.55, c8.size.y * 0.58)
+			else:
+				cursor_preview.global_position = get_global_mouse_position()
 		else:
 			cursor_preview.global_position = get_global_mouse_position()
 
@@ -489,9 +495,12 @@ func click_pvp_card(side: String, card_id: int) -> void:
 	SoundManager.play_other_SFX("seedlift")
 	if side == "plant":
 		is_shovel_selected = false
+		selected_zombie_id = -1
 		selected_plant_id = -1 if selected_plant_id == card_id else card_id
 		_refresh_cursor_preview("plant", selected_plant_id)
 	else:
+		is_shovel_selected = false
+		selected_plant_id = -1
 		selected_zombie_id = -1 if selected_zombie_id == card_id else card_id
 		_refresh_cursor_preview("zombie", selected_zombie_id)
 	pvp_state_changed.emit()
@@ -501,10 +510,30 @@ func toggle_pvp_shovel() -> void:
 	if is_pvp_over or is_pvp_paused:
 		return
 	is_shovel_selected = not is_shovel_selected
+	selected_plant_id = -1
+	selected_zombie_id = -1
+	_clear_cursor_preview()
 	if is_shovel_selected:
-		selected_plant_id = -1
-		_clear_cursor_preview()
+		var sh_node := Node2D.new()
+		var sh_spr := Sprite2D.new()
+		sh_spr.texture = preload("res://assets/image/ui/ui_card/Shovel_hi_res.png")
+		sh_spr.scale = Vector2(0.58, 0.58)
+		sh_spr.position = Vector2(14, -18)
+		sh_node.add_child(sh_spr)
+		sh_node.z_index = 4080
+		add_child(sh_node)
+		cursor_preview = sh_node
 	SoundManager.play_other_SFX("shovel")
+	pvp_state_changed.emit()
+
+
+func clear_hand_selection() -> void:
+	if selected_plant_id == -1 and selected_zombie_id == -1 and not is_shovel_selected:
+		return
+	selected_plant_id = -1
+	selected_zombie_id = -1
+	is_shovel_selected = false
+	_clear_cursor_preview()
 	pvp_state_changed.emit()
 
 
@@ -520,7 +549,7 @@ func _refresh_cursor_preview(side: String, card_id: int) -> void:
 		if prev.get_child_count() > 0 and prev.get_child(0) is Node2D:
 			(prev.get_child(0) as Node2D).scale = Vector2(0.85, 0.85)
 		prev.modulate = Color(1, 1, 1, 0.82)
-		prev.z_index = 4100
+		prev.z_index = 4080
 		add_child(prev)
 		cursor_preview = prev
 
@@ -554,10 +583,20 @@ func _on_pvp_cell_clicked(cell: PlantCell) -> void:
 		if selected_plant_id != -1:
 			try_place_plant_at(r, c)
 			return
+		if selected_zombie_id != -1:
+			_spawn_floating_world_text(cell.global_position + Vector2(30, 20), "★ 请点击右侧紫色区域放僵尸", Color(0.95, 0.65, 1.0), 16)
+			SoundManager.play_other_SFX("buzzer")
+			return
 
 	# 右侧第 6~9 列 (5..8)：僵尸投放
-	if c > PLANT_MAX_COL and selected_zombie_id != -1:
-		try_spawn_zombie_in_row(r)
+	if c > PLANT_MAX_COL:
+		if selected_zombie_id != -1:
+			try_spawn_zombie_in_row(r)
+			return
+		if selected_plant_id != -1:
+			_spawn_floating_world_text(cell.global_position + Vector2(20, 20), "★ 请点击左侧绿色区域种植物", Color(0.45, 1.0, 0.62), 16)
+			SoundManager.play_other_SFX("buzzer")
+			return
 
 
 func _try_shovel_cell(cell: PlantCell) -> void:
@@ -566,6 +605,7 @@ func _try_shovel_cell(cell: PlantCell) -> void:
 		target_plant.be_shovel()
 		SoundManager.play_other_SFX("plant2")
 		is_shovel_selected = false
+		_clear_cursor_preview()
 		pvp_state_changed.emit()
 	else:
 		SoundManager.play_other_SFX("buzzer")
@@ -891,94 +931,20 @@ func restart_pvp_match() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if is_pvp_over or is_pvp_paused:
 		return
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
-		selected_plant_id = -1
-		selected_zombie_id = -1
-		is_shovel_selected = false
-		_clear_cursor_preview()
-		pvp_state_changed.emit()
-		return
-
-	if not (event is InputEventKey) or not event.pressed or event.echo:
-		return
-	var vp := get_viewport()
-	var k := (event as InputEventKey).keycode
-	var f_owner := vp.gui_get_focus_owner() if vp else null
-
-	if k == KEY_ESCAPE:
-		if f_owner != null:
-			vp.gui_release_focus()
-		else:
-			selected_plant_id = -1
-			selected_zombie_id = -1
-			is_shovel_selected = false
-			_clear_cursor_preview()
-			pvp_state_changed.emit()
-		vp.set_input_as_handled()
-		return
-
-	# 全局快捷切入左右答题框：F1 / Tab 聚焦植物答题框；F2 聚焦僵尸答题框
-	if k == KEY_F1 or (k == KEY_TAB and not (f_owner is LineEdit)):
-		if is_instance_valid(external_ui) and external_ui.has_method("focus_side_input"):
-			external_ui.call("focus_side_input", "plant")
-			vp.set_input_as_handled()
+	if event is InputEventMouseButton and event.pressed:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			clear_hand_selection()
 			return
-	elif k == KEY_F2:
-		if is_instance_valid(external_ui) and external_ui.has_method("focus_side_input"):
-			external_ui.call("focus_side_input", "zombie")
-			vp.set_input_as_handled()
-			return
-
-	if f_owner is LineEdit or f_owner is TextEdit or f_owner is SpinBox:
-		return
-	# 植物方键盘操作：1~7选卡，WASD移格子，空格种植
-	if k >= KEY_1 and k <= KEY_7:
-		kb_plant_active = true
-		click_pvp_card("plant", PvpSession.PLANT_ORDER[k - KEY_1])
-		vp.set_input_as_handled()
-	elif k == KEY_W:
-		kb_plant_active = true
-		kb_plant_row = posmod(kb_plant_row - 1, 5)
-	elif k == KEY_S:
-		kb_plant_active = true
-		kb_plant_row = posmod(kb_plant_row + 1, 5)
-	elif k == KEY_A:
-		kb_plant_active = true
-		kb_plant_col = maxi(0, kb_plant_col - 1)
-	elif k == KEY_D:
-		kb_plant_active = true
-		kb_plant_col = mini(PLANT_MAX_COL, kb_plant_col + 1)
-	elif k == KEY_F:
-		kb_plant_active = true
-		toggle_pvp_shovel()
-		vp.set_input_as_handled()
-	elif k == KEY_SPACE:
-		kb_plant_active = true
-		if is_shovel_selected:
-			_try_shovel_cell(plant_cell_manager.all_plant_cells[kb_plant_row][kb_plant_col])
-		else:
-			try_place_plant_at(kb_plant_row, kb_plant_col)
-		vp.set_input_as_handled()
-
-	# 僵尸方键盘操作：U/I/O/P/J/K/L 选卡，↑/↓ 选行，← 投放
-	var z_keys := [KEY_U, KEY_I, KEY_O, KEY_P, KEY_J, KEY_K, KEY_L]
-	var zi := z_keys.find(k)
-	if zi >= 0:
-		kb_zombie_active = true
-		click_pvp_card("zombie", PvpSession.ZOMBIE_ORDER[zi])
-		vp.set_input_as_handled()
-	elif k == KEY_UP:
-		kb_zombie_active = true
-		kb_zombie_row = posmod(kb_zombie_row - 1, 5)
-		vp.set_input_as_handled()
-	elif k == KEY_DOWN:
-		kb_zombie_active = true
-		kb_zombie_row = posmod(kb_zombie_row + 1, 5)
-		vp.set_input_as_handled()
-	elif k == KEY_LEFT:
-		kb_zombie_active = true
-		try_spawn_zombie_in_row(kb_zombie_row)
-		vp.set_input_as_handled()
+		if mb.button_index == MOUSE_BUTTON_LEFT and selected_zombie_id != -1:
+			# 允许鼠标直接点击右侧人行道区域 (x > 764) 投放对应行僵尸
+			var mp := get_global_mouse_position()
+			if mp.x > 764.0 and mp.x <= 915.0:
+				var zr := _get_mouse_zombie_lane()
+				if zr >= 0:
+					try_spawn_zombie_in_row(zr)
+					get_viewport().set_input_as_handled()
+					return
 
 
 func _spawn_floating_world_text(world_pos: Vector2, txt: String, col: Color, fsize: int = 18) -> void:
