@@ -1,0 +1,672 @@
+extends Node
+## 全局课堂双人答题 PVP 会话管理：题库独立防偷看分配 + 植物/僵尸/水晶全数值持久化配置
+
+signal stats_changed
+signal bank_changed
+
+const SAVE_STATS_PATH := "user://pvp_custom_stats_v1.json"
+const SAVE_BANK_PATH := "user://pvp_question_bank_v1.json"
+
+## 首期客户指定的 7 大经典植物（对应 CharacterRegistry.PlantType 枚举值）
+const PLANT_ORDER: Array[int] = [
+	CharacterRegistry.PlantType.P001PeaShooterSingle, # 1 普通豌豆射手
+	CharacterRegistry.PlantType.P023TorchWood,        # 23 火炬树桩
+	CharacterRegistry.PlantType.P006SnowPea,          # 6 寒冰豌豆射手
+	CharacterRegistry.PlantType.P035CornPult,         # 35 玉米投手
+	CharacterRegistry.PlantType.P018Squash,           # 18 窝瓜
+	CharacterRegistry.PlantType.P004WallNut,          # 4 普通坚果
+	CharacterRegistry.PlantType.P040MelonPult,        # 40 西瓜投手
+]
+
+## 首期客户指定的 7 大经典僵尸（对应 CharacterRegistry.ZombieType 枚举值）
+const ZOMBIE_ORDER: Array[int] = [
+	CharacterRegistry.ZombieType.Z001Norm,        # 1 普通僵尸
+	CharacterRegistry.ZombieType.Z003Cone,        # 3 路障僵尸
+	CharacterRegistry.ZombieType.Z005Bucket,      # 5 铁桶僵尸
+	CharacterRegistry.ZombieType.Z004PoleVaulter, # 4 撑杆跳僵尸
+	CharacterRegistry.ZombieType.Z016Jackbox,     # 16 小丑僵尸
+	CharacterRegistry.ZombieType.Z006Paper,       # 6 报纸僵尸
+	CharacterRegistry.ZombieType.Z024Gargantuar,  # 24 巨人僵尸
+]
+
+const PLANT_CARD_KEYS := {
+	1: "peashooter",
+	23: "torchwood",
+	6: "snowpea",
+	35: "kernelpult",
+	18: "squash",
+	4: "wallnut",
+	40: "melonpult",
+}
+
+const ZOMBIE_CARD_KEYS := {
+	1: "normal",
+	3: "conehead",
+	5: "buckethead",
+	4: "polevault",
+	16: "jackinthebox",
+	6: "newspaper",
+	24: "gargantuar",
+}
+
+var cfg: Dictionary = {}
+var bank: Array[Dictionary] = []
+var plant_deck: Array[int] = []
+var zombie_deck: Array[int] = []
+var current_q := {
+	"plant": null,
+	"zombie": null,
+}
+var quiz_stats := {
+	"plant_correct": 0,
+	"plant_wrong": 0,
+	"zombie_correct": 0,
+	"zombie_wrong": 0,
+}
+
+
+func _ready() -> void:
+	cfg = get_default_config()
+	_load_saved_stats()
+	bank = get_default_question_bank()
+	_load_saved_bank()
+	reset_quiz_for_new_match()
+
+
+func get_default_config() -> Dictionary:
+	return {
+		"global": {
+			"plant_crystal_max_hp": 2000,
+			"zombie_crystal_max_hp": 2000,
+			"bullet_to_crystal_mult": 1.0,
+			"initial_sun": 150,
+			"initial_brain": 150,
+			"sun_regen_amount": 25,
+			"sun_regen_sec": 5.0,
+			"brain_regen_amount": 25,
+			"brain_regen_sec": 5.0,
+			"unlock_gift_res": 25,
+			"quiz_bonus_sun": 75,
+			"quiz_bonus_brain": 75,
+			"auto_collect_sun": true,
+		},
+		"plants": {
+			"1": {
+				"name": "普通豌豆射手",
+				"short": "豌豆射手",
+				"cost": 100,
+				"cooldown": 5.5,
+				"hp": 300,
+				"damage": 20,
+				"attack_cd": 1.4,
+				"unlock_questions": 1,
+				"start_unlocked": false,
+				"desc": "常态向右发射豌豆；同行无僵尸阻挡时直击僵尸水晶"
+			},
+			"23": {
+				"name": "火炬树桩",
+				"short": "火炬树桩",
+				"cost": 175,
+				"cooldown": 7.5,
+				"hp": 350,
+				"fire_damage": 40,
+				"unlock_questions": 1,
+				"start_unlocked": false,
+				"desc": "穿过的普通豌豆点燃为高伤火球；冰豆融化为普通豌豆"
+			},
+			"6": {
+				"name": "寒冰豌豆射手",
+				"short": "寒冰射手",
+				"cost": 175,
+				"cooldown": 6.5,
+				"hp": 300,
+				"damage": 20,
+				"attack_cd": 1.4,
+				"unlock_questions": 1,
+				"start_unlocked": false,
+				"desc": "发射寒冰豌豆使僵尸冰冻减速；无阻挡时攻击僵尸水晶"
+			},
+			"35": {
+				"name": "玉米投手",
+				"short": "玉米投手",
+				"cost": 100,
+				"cooldown": 6.5,
+				"hp": 300,
+				"damage": 20,
+				"butter_damage": 40,
+				"butter_chance": 0.28,
+				"butter_stun_sec": 4.0,
+				"attack_cd": 2.8,
+				"unlock_questions": 1,
+				"start_unlocked": false,
+				"desc": "抛投玉米粒，概率投出黄油定身僵尸；空行砸僵尸水晶"
+			},
+			"18": {
+				"name": "窝瓜",
+				"short": "窝瓜",
+				"cost": 50,
+				"cooldown": 18.0,
+				"hp": 300,
+				"damage": 1800,
+				"unlock_questions": 1,
+				"start_unlocked": false,
+				"desc": "发现近身僵尸跃起泰山压顶，造成巨额秒杀级伤害"
+			},
+			"4": {
+				"name": "普通坚果",
+				"short": "普通坚果",
+				"cost": 50,
+				"cooldown": 15.0,
+				"hp": 4000,
+				"unlock_questions": 1,
+				"start_unlocked": false,
+				"desc": "超高血量前排防线，阻挡僵尸推进保护植物与水晶"
+			},
+			"40": {
+				"name": "西瓜投手",
+				"short": "西瓜投手",
+				"cost": 300,
+				"cooldown": 9.0,
+				"hp": 300,
+				"damage": 80,
+				"splash_damage": 40,
+				"attack_cd": 2.9,
+				"unlock_questions": 1,
+				"start_unlocked": false,
+				"desc": "抛投巨型西瓜造成高伤与跨行溅射；空行重创僵尸水晶"
+			}
+		},
+		"zombies": {
+			"1": {
+				"name": "普通僵尸",
+				"short": "普通",
+				"cost": 50,
+				"cooldown": 3.5,
+				"hp": 270,
+				"armor_hp": 0,
+				"speed_scale": 1.0,
+				"bite_dps": 100,
+				"crystal_dmg": 35,
+				"unlock_questions": 1,
+				"start_unlocked": false,
+				"desc": "低费基础僵尸，可快速投放替僵尸水晶挡下植物子弹"
+			},
+			"3": {
+				"name": "路障僵尸",
+				"short": "路障",
+				"cost": 100,
+				"cooldown": 5.5,
+				"hp": 270,
+				"armor_hp": 370,
+				"speed_scale": 1.0,
+				"bite_dps": 100,
+				"crystal_dmg": 40,
+				"unlock_questions": 1,
+				"start_unlocked": false,
+				"desc": "头顶塑料路障护甲，扎实耐打的中前期抗线主力"
+			},
+			"5": {
+				"name": "铁桶僵尸",
+				"short": "铁桶",
+				"cost": 175,
+				"cooldown": 8.5,
+				"hp": 270,
+				"armor_hp": 1100,
+				"speed_scale": 1.0,
+				"bite_dps": 100,
+				"crystal_dmg": 45,
+				"unlock_questions": 1,
+				"start_unlocked": false,
+				"desc": "高耐久金属铁桶护甲，专门封堵植物强火力行护水晶"
+			},
+			"4": {
+				"name": "撑杆跳僵尸",
+				"short": "撑杆跳",
+				"cost": 125,
+				"cooldown": 8.0,
+				"hp": 500,
+				"armor_hp": 0,
+				"speed_scale": 1.0,
+				"bite_dps": 100,
+				"crystal_dmg": 45,
+				"unlock_questions": 1,
+				"start_unlocked": false,
+				"desc": "持杆高速冲刺，直接撑杆翻越遇到的第一株植物（克坚果）"
+			},
+			"16": {
+				"name": "小丑僵尸",
+				"short": "小丑",
+				"cost": 150,
+				"cooldown": 11.0,
+				"hp": 500,
+				"armor_hp": 0,
+				"speed_scale": 1.0,
+				"early_prob": 35,
+				"crystal_dmg": 260,
+				"unlock_questions": 1,
+				"start_unlocked": false,
+				"desc": "怀抱八音盒快跑，弹开玩偶匣自爆摧毁周围3x3植物！"
+			},
+			"6": {
+				"name": "报纸僵尸",
+				"short": "报纸",
+				"cost": 125,
+				"cooldown": 7.5,
+				"hp": 270,
+				"armor_hp": 150,
+				"speed_scale": 1.0,
+				"bite_dps": 100,
+				"crystal_dmg": 55,
+				"unlock_questions": 1,
+				"start_unlocked": false,
+				"desc": "报纸被打碎后惊愕暴怒，移速与啃咬伤害大幅飙升！"
+			},
+			"24": {
+				"name": "巨人僵尸",
+				"short": "巨人",
+				"cost": 325,
+				"cooldown": 18.0,
+				"hp": 3000,
+				"armor_hp": 0,
+				"speed_scale": 1.0,
+				"crystal_dmg": 240,
+				"imp_hp": 270,
+				"unlock_questions": 1,
+				"start_unlocked": false,
+				"desc": "终极巨无霸！一锤砸扁植物，半血向后排投掷小鬼僵尸"
+			}
+		}
+	}
+
+
+func get_default_question_bank() -> Array[Dictionary]:
+	return [
+		{"q": "12 × 8 等于多少？", "a": "96"},
+		{"q": "15 × 6 等于多少？", "a": "90"},
+		{"q": "144 ÷ 12 等于多少？", "a": "12"},
+		{"q": "25 × 4 + 18 等于多少？", "a": "118"},
+		{"q": "三角形的内角和是多少度？（仅填数字）", "a": "180"},
+		{"q": "直角是多少度？（仅填数字）", "a": "90"},
+		{"q": "7 的平方（7×7）等于多少？", "a": "49"},
+		{"q": "9 的平方（9×9）等于多少？", "a": "81"},
+		{"q": "1000 - 365 等于多少？", "a": "635"},
+		{"q": "最小质数是几？", "a": "2"},
+		{"q": "《静夜思》“举头望明月”的下一句首字是？（A.低 B.垂 C.思）", "a": "A"},
+		{"q": "“春眠不觉晓”的作者是谁？（A.李白 B.孟浩然 C.杜甫）", "a": "B"},
+		{"q": "“欲穷千里目”的下一句是？（A.黄河入海流 B.更上一层楼 C.一览众山小）", "a": "B"},
+		{"q": "“谁知盘中餐，粒粒皆辛苦”描写哪种劳动？（A.捕鱼 B.种田 C.织布）", "a": "B"},
+		{"q": "中国四大发明中用于辨别方向的是？（A.造纸术 B.指南针 C.火药）", "a": "B"},
+		{"q": "水在标准大气压下沸腾是多少摄氏度？（仅填数字）", "a": "100"},
+		{"q": "地球绕太阳公转一圈大约多少天？（A.30 B.365 C.24）", "a": "B"},
+		{"q": "植物光合作用主要靠叶片中的什么色素？（A.叶绿素 B.花青素 C.胡萝卜素）", "a": "A"},
+		{"q": "声音在真空中能传播吗？（A.能 B.不能）", "a": "B"},
+		{"q": "磁铁同极靠近会怎样？（A.相互吸引 B.相互排斥）", "a": "B"},
+		{"q": "英语单词 Apple 的中文意思是？（A.香蕉 B.苹果 C.橘子）", "a": "B"},
+		{"q": "英语单词 Sun 的中文意思是？（A.月亮 B.星星 C.太阳）", "a": "C"},
+		{"q": "英语中星期一 Monday 的首字母是？（A.M B.T C.S）", "a": "A"},
+		{"q": "Good morning 用在一天中的什么时候？（A.早上 B.下午 C.晚上）", "a": "A"},
+		{"q": "英语单词 Water 指的是什么？（A.火 B.水 C.风）", "a": "B"},
+		{"q": "一年有几个季度？（仅填数字）", "a": "4"},
+		{"q": "闰年的二月份有多少天？（仅填数字）", "a": "29"},
+		{"q": "360 ÷ 9 等于多少？", "a": "40"},
+		{"q": "正方形有几条对称轴？（仅填数字）", "a": "4"},
+		{"q": "18 + 27 + 32 等于多少？", "a": "77"},
+		{"q": "人体最大的解毒器官是什么？（A.心脏 B.肝脏 C.胃）", "a": "B"},
+		{"q": "光在同种均匀介质中沿什么传播？（A.直线 B.曲线 C.折线）", "a": "A"},
+		{"q": "我国的首都是哪座城市？（A.上海 B.北京 C.广州）", "a": "B"},
+		{"q": "黄河注入我国哪个海？（A.渤海 B.黄海 C.南海）", "a": "A"},
+		{"q": "1 小时等于多少分钟？（仅填数字）", "a": "60"},
+		{"q": "8 × 125 等于多少？", "a": "1000"},
+	]
+
+
+func _merge_dict(target: Dictionary, patch: Dictionary) -> void:
+	for k in patch.keys():
+		if target.has(k) and target[k] is Dictionary and patch[k] is Dictionary:
+			_merge_dict(target[k], patch[k])
+		else:
+			target[k] = patch[k]
+
+
+func _load_saved_stats() -> void:
+	if not FileAccess.file_exists(SAVE_STATS_PATH):
+		return
+	var txt := FileAccess.get_file_as_string(SAVE_STATS_PATH)
+	var parsed = JSON.parse_string(txt)
+	if parsed is Dictionary:
+		_merge_dict(cfg, parsed)
+
+
+func save_stats() -> void:
+	var f := FileAccess.open(SAVE_STATS_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(cfg, "\t"))
+		f.close()
+	stats_changed.emit()
+
+
+func reset_stats_to_default() -> void:
+	cfg = get_default_config()
+	if FileAccess.file_exists(SAVE_STATS_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_STATS_PATH))
+	stats_changed.emit()
+
+
+func reset_single_unit(category: String, unit_id: String) -> void:
+	var def_cfg := get_default_config()
+	if def_cfg.has(category) and def_cfg[category].has(unit_id):
+		cfg[category][unit_id] = def_cfg[category][unit_id].duplicate(true)
+		save_stats()
+
+
+func apply_classroom_preset(preset_id: String) -> void:
+	var base := get_default_config()
+	match preset_id:
+		"standard":
+			cfg = base
+		"blitz":
+			cfg = base
+			cfg["global"]["plant_crystal_max_hp"] = 1200
+			cfg["global"]["zombie_crystal_max_hp"] = 1200
+			cfg["global"]["initial_sun"] = 250
+			cfg["global"]["initial_brain"] = 250
+			cfg["global"]["sun_regen_sec"] = 3.5
+			cfg["global"]["brain_regen_sec"] = 3.5
+			cfg["global"]["unlock_gift_res"] = 50
+			for pid in cfg["plants"].keys():
+				cfg["plants"][pid]["cooldown"] = snappedf(maxf(1.5, float(cfg["plants"][pid]["cooldown"]) * 0.7), 0.5)
+			for zid in cfg["zombies"].keys():
+				cfg["zombies"][zid]["cooldown"] = snappedf(maxf(1.5, float(cfg["zombies"][zid]["cooldown"]) * 0.7), 0.5)
+		"endurance":
+			cfg = base
+			cfg["global"]["plant_crystal_max_hp"] = 3600
+			cfg["global"]["zombie_crystal_max_hp"] = 3600
+			cfg["global"]["initial_sun"] = 200
+			cfg["global"]["initial_brain"] = 200
+		"all_unlocked":
+			cfg = base
+			for pid in cfg["plants"].keys():
+				cfg["plants"][pid]["start_unlocked"] = true
+			for zid in cfg["zombies"].keys():
+				cfg["zombies"][zid]["start_unlocked"] = true
+	save_stats()
+
+
+func import_stats_json_text(txt: String) -> bool:
+	var parsed = JSON.parse_string(txt)
+	if not (parsed is Dictionary):
+		return false
+	var base := get_default_config()
+	_merge_dict(base, parsed)
+	cfg = base
+	save_stats()
+	return true
+
+
+func _load_saved_bank() -> void:
+	if not FileAccess.file_exists(SAVE_BANK_PATH):
+		return
+	var txt := FileAccess.get_file_as_string(SAVE_BANK_PATH)
+	var parsed = JSON.parse_string(txt)
+	if parsed is Array and parsed.size() >= 2:
+		var clean: Array[Dictionary] = []
+		for item in parsed:
+			if item is Dictionary and str(item.get("q", "")).strip_edges() != "":
+				clean.append({"q": str(item["q"]).strip_edges(), "a": str(item.get("a", "")).strip_edges()})
+		if clean.size() >= 2:
+			bank = clean
+
+
+func set_question_bank(new_list: Array[Dictionary]) -> void:
+	if new_list.size() < 2:
+		return
+	bank = new_list.duplicate(true)
+	var f := FileAccess.open(SAVE_BANK_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(bank, "\t"))
+		f.close()
+	plant_deck = _shuffled_indices()
+	zombie_deck = _shuffled_indices()
+	next_question("plant")
+	next_question("zombie")
+	bank_changed.emit()
+
+
+func reset_question_bank() -> void:
+	bank = get_default_question_bank()
+	if FileAccess.file_exists(SAVE_BANK_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_BANK_PATH))
+	plant_deck = _shuffled_indices()
+	zombie_deck = _shuffled_indices()
+	next_question("plant")
+	next_question("zombie")
+	bank_changed.emit()
+
+
+func reset_quiz_for_new_match() -> void:
+	quiz_stats = {
+		"plant_correct": 0,
+		"plant_wrong": 0,
+		"zombie_correct": 0,
+		"zombie_wrong": 0,
+	}
+	plant_deck = _shuffled_indices()
+	zombie_deck = _shuffled_indices()
+	next_question("plant")
+	next_question("zombie")
+
+
+func _shuffled_indices() -> Array[int]:
+	var arr: Array[int] = []
+	for i in range(bank.size()):
+		arr.append(i)
+	arr.shuffle()
+	return arr
+
+
+func extract_choices(q_text: String) -> Array[String]:
+	var res: Array[String] = []
+	var re := RegEx.new()
+	re.compile("(?:^|[\\s(（/])([A-Da-d])[.、:：\\s]")
+	for m in re.search_all(q_text):
+		var ch := m.get_string(1).to_upper()
+		if not res.has(ch):
+			res.append(ch)
+	if res.size() >= 2:
+		return res
+	return []
+
+
+func _is_keypad_typable(ans: String) -> bool:
+	var norm := normalize_answer(ans)
+	if norm.is_empty():
+		return true
+	var allowed := "0123456789.-/ABCD"
+	for i in range(norm.length()):
+		if not allowed.contains(norm[i]):
+			return false
+	return true
+
+
+func _build_question_entry(q_str: String, a_str: String) -> Dictionary:
+	var abcd := extract_choices(q_str)
+	if abcd.size() >= 2:
+		return {"q": q_str, "a": a_str, "choices": abcd, "choice_mode": "abcd"}
+
+	var primary_a := a_str.replace("；", "/").replace(";", "/").split("/")[0].strip_edges()
+	if not _is_keypad_typable(primary_a):
+		# 非数字/ABCD 的中文或英文词条题：自动生成 4 个候选项（1真+3干扰），彻底解决同屏双人抢中文输入法痛点
+		var pool: Array[String] = []
+		for item in bank:
+			var cand := str(item.get("a", "")).replace("；", "/").replace(";", "/").split("/")[0].strip_edges()
+			if not cand.is_empty() and normalize_answer(cand) != normalize_answer(primary_a) and not _is_keypad_typable(cand) and not pool.has(cand):
+				pool.append(cand)
+		var fallback_words := ["叶绿体", "北京", "指南针", "孟浩然", "李白", "光合作用", "太阳", "水", "直线", "渤海"]
+		for fw in fallback_words:
+			if normalize_answer(fw) != normalize_answer(primary_a) and not pool.has(fw):
+				pool.append(fw)
+		pool.shuffle()
+		var opts: Array[String] = [primary_a]
+		for i in range(mini(3, pool.size())):
+			opts.append(pool[i])
+		opts.shuffle()
+		return {"q": q_str, "a": a_str, "choices": opts, "choice_mode": "word"}
+
+	return {"q": q_str, "a": a_str, "choices": [], "choice_mode": "keypad"}
+
+
+func next_question(side: String) -> Dictionary:
+	var other_side := "zombie" if side == "plant" else "plant"
+	var other_q = current_q[other_side]
+	var deck: Array[int] = plant_deck if side == "plant" else zombie_deck
+	if deck.is_empty():
+		deck = _shuffled_indices()
+		if side == "plant":
+			plant_deck = deck
+		else:
+			zombie_deck = deck
+
+	var chosen_idx: int = deck.pop_back()
+	if bank.size() >= 2 and other_q != null and bank[chosen_idx]["q"] == other_q["q"]:
+		if deck.is_empty():
+			deck = _shuffled_indices()
+			if side == "plant":
+				plant_deck = deck
+			else:
+				zombie_deck = deck
+		var swapped := false
+		for i in range(deck.size()):
+			if bank[deck[i]]["q"] != other_q["q"]:
+				var alt: int = deck[i]
+				deck[i] = chosen_idx
+				chosen_idx = alt
+				swapped = true
+				break
+		if not swapped:
+			for i in range(bank.size()):
+				if bank[i]["q"] != other_q["q"]:
+					chosen_idx = i
+					break
+
+	var entry := _build_question_entry(bank[chosen_idx]["q"], bank[chosen_idx]["a"])
+	current_q[side] = entry
+	return entry
+
+
+func add_manual_question(q_str: String, a_str: String, target: String) -> bool:
+	var q := q_str.strip_edges()
+	var a := a_str.strip_edges()
+	if q.is_empty() or a.is_empty():
+		return false
+	bank.push_front({"q": q, "a": a})
+	var f := FileAccess.open(SAVE_BANK_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(bank, "\t"))
+		f.close()
+	var entry := _build_question_entry(q, a)
+	if target == "plant":
+		current_q["plant"] = entry
+	elif target == "zombie":
+		current_q["zombie"] = entry
+	bank_changed.emit()
+	return true
+
+
+func normalize_answer(raw: String) -> String:
+	var s := raw.strip_edges()
+	var out := ""
+	for i in range(s.length()):
+		var code := s.unicode_at(i)
+		if code == 12288:
+			out += " "
+		elif code >= 65281 and code <= 65374:
+			out += char(code - 65248)
+		else:
+			out += s[i]
+	while out.ends_with("。") or out.ends_with(".") or out.ends_with("！") or out.ends_with("!") or out.ends_with(" "):
+		out = out.left(out.length() - 1)
+	return out.strip_edges().to_upper()
+
+
+func check_answer(side: String, user_ans: String) -> bool:
+	var cur = current_q.get(side)
+	if cur == null:
+		return false
+	var norm_u := normalize_answer(user_ans)
+	if norm_u.is_empty():
+		return false
+	var raw_a := str(cur["a"]).replace("；", "/").replace(";", "/")
+	for part in raw_a.split("/"):
+		var cand := normalize_answer(part)
+		if not cand.is_empty() and cand == norm_u:
+			quiz_stats[side + "_correct"] += 1
+			next_question(side)
+			return true
+	quiz_stats[side + "_wrong"] += 1
+	return false
+
+
+func parse_bank_text(raw_text: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var trimmed := raw_text.strip_edges()
+	if trimmed.is_empty():
+		return result
+	if trimmed.begins_with("[") or trimmed.begins_with("{"):
+		var j = JSON.parse_string(trimmed)
+		var arr = j if (j is Array) else (j.get("questions", []) if j is Dictionary else [])
+		if arr is Array:
+			for it in arr:
+				if it is Dictionary:
+					var q := str(it.get("q", it.get("question", ""))).strip_edges()
+					var a := str(it.get("a", it.get("answer", ""))).strip_edges()
+					if not q.is_empty() and not a.is_empty():
+						result.append({"q": q, "a": a})
+			if not result.is_empty():
+				return result
+
+	for raw_line in trimmed.split("\n"):
+		var line := raw_line.strip_edges()
+		if line.is_empty() or line.begins_with("#") or line.begins_with("//"):
+			continue
+		if line.begins_with("题目") and (line.contains("|") or line.contains(",") or line.contains("\t")) and line.ends_with("答案"):
+			continue
+		var q := ""
+		var a := ""
+		if line.contains("|"):
+			var idx := line.rfind("|")
+			q = line.left(idx).strip_edges()
+			a = line.substr(idx + 1).strip_edges()
+		elif line.contains("｜"):
+			var idx := line.rfind("｜")
+			q = line.left(idx).strip_edges()
+			a = line.substr(idx + 1).strip_edges()
+		elif line.contains("\t"):
+			var idx := line.rfind("\t")
+			q = line.left(idx).strip_edges()
+			a = line.substr(idx + 1).strip_edges()
+		elif line.contains(","):
+			var idx := line.rfind(",")
+			q = line.left(idx).strip_edges().trim_prefix("\"").trim_suffix("\"")
+			a = line.substr(idx + 1).strip_edges().trim_prefix("\"").trim_suffix("\"")
+		if not q.is_empty() and not a.is_empty():
+			result.append({"q": q, "a": a})
+	return result
+
+
+func read_text_file_auto_encoding(file_path: String) -> String:
+	var bytes := FileAccess.get_file_as_bytes(file_path)
+	if bytes.is_empty():
+		return ""
+	# Remove UTF-8 BOM if present
+	if bytes.size() >= 3 and bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF:
+		bytes = bytes.slice(3)
+	var utf8_str := bytes.get_string_from_utf8()
+	if not utf8_str.contains(char(0xFFFD)):
+		return utf8_str
+	# On Windows, fallback to PowerShell Default (GBK/CP936) reader if file is ANSI/GBK encoded
+	if OS.get_name() == "Windows":
+		var out := []
+		var cmd := "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Content -LiteralPath '%s' -Encoding Default" % file_path.replace("'", "''")
+		if OS.execute("powershell", ["-NoProfile", "-WindowStyle", "Hidden", "-Command", cmd], out, false) == 0 and out.size() > 0:
+			return str(out[0])
+	return utf8_str

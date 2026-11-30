@@ -1,0 +1,15 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://cw46jx8pqc150"
+valid=true
+
+[deps]
+
+source_file="res://assets/image/store/Store_Bg_New.png"
+
+[params]
+
+compress/mode=0
+mipmaps/generate=false

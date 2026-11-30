@@ -1,0 +1,9 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+.vscode/
+
+# Exported binaries (published via GitHub Releases)
+export/*.exe
+export/*.pck
+export/*.zip
