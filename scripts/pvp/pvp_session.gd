@@ -490,13 +490,19 @@ func _is_keypad_typable(ans: String) -> bool:
 	return true
 
 
-func toggle_all_quiz_choice_mode() -> bool:
-	all_quiz_choice_mode = not all_quiz_choice_mode
+func set_all_quiz_choice_mode(enabled: bool) -> void:
+	if all_quiz_choice_mode == enabled:
+		return
+	all_quiz_choice_mode = enabled
 	for side in ["plant", "zombie"]:
 		var cur = current_q.get(side)
 		if cur is Dictionary:
 			current_q[side] = _build_question_entry(str(cur.get("q", "")), str(cur.get("a", "")))
 	bank_changed.emit()
+
+
+func toggle_all_quiz_choice_mode() -> bool:
+	set_all_quiz_choice_mode(not all_quiz_choice_mode)
 	return all_quiz_choice_mode
 
 
@@ -669,16 +675,22 @@ func next_question(side: String) -> Dictionary:
 	return entry
 
 
+func _persist_bank() -> void:
+	var f := FileAccess.open(SAVE_BANK_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(bank, "\t"))
+		f.close()
+
+
 func add_manual_question(q_str: String, a_str: String, target: String) -> bool:
 	var q := q_str.strip_edges()
 	var a := a_str.strip_edges()
 	if q.is_empty() or a.is_empty():
 		return false
 	bank.push_front({"q": q, "a": a})
-	var f := FileAccess.open(SAVE_BANK_PATH, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(bank, "\t"))
-		f.close()
+	_persist_bank()
+	plant_deck = _shuffled_indices()
+	zombie_deck = _shuffled_indices()
 	var entry := _build_question_entry(q, a)
 	if target == "plant":
 		current_q["plant"] = entry
@@ -686,6 +698,64 @@ func add_manual_question(q_str: String, a_str: String, target: String) -> bool:
 		current_q["zombie"] = entry
 	bank_changed.emit()
 	return true
+
+
+func update_question_at(idx: int, q_str: String, a_str: String) -> bool:
+	if idx < 0 or idx >= bank.size():
+		return false
+	var q := q_str.strip_edges()
+	var a := a_str.strip_edges()
+	if q.is_empty() or a.is_empty():
+		return false
+	var old_q := str(bank[idx].get("q", ""))
+	bank[idx] = {"q": q, "a": a}
+	_persist_bank()
+	for side in ["plant", "zombie"]:
+		var cur = current_q.get(side)
+		if cur is Dictionary and str(cur.get("q", "")) == old_q:
+			current_q[side] = _build_question_entry(q, a)
+	bank_changed.emit()
+	return true
+
+
+func delete_question_at(idx: int) -> bool:
+	if idx < 0 or idx >= bank.size() or bank.size() <= 2:
+		return false
+	var old_q := str(bank[idx].get("q", ""))
+	bank.remove_at(idx)
+	_persist_bank()
+	plant_deck = _shuffled_indices()
+	zombie_deck = _shuffled_indices()
+	for side in ["plant", "zombie"]:
+		var cur = current_q.get(side)
+		if cur is Dictionary and str(cur.get("q", "")) == old_q:
+			next_question(side)
+	bank_changed.emit()
+	return true
+
+
+func send_question_at_to_side(idx: int, side: String) -> bool:
+	if idx < 0 or idx >= bank.size() or not (side in ["plant", "zombie"]):
+		return false
+	current_q[side] = _build_question_entry(str(bank[idx]["q"]), str(bank[idx]["a"]))
+	bank_changed.emit()
+	return true
+
+
+func append_questions_batch(items: Array[Dictionary]) -> int:
+	var added := 0
+	for it in items:
+		var q := str(it.get("q", "")).strip_edges()
+		var a := str(it.get("a", "")).strip_edges()
+		if not q.is_empty() and not a.is_empty():
+			bank.append({"q": q, "a": a})
+			added += 1
+	if added > 0:
+		_persist_bank()
+		plant_deck = _shuffled_indices()
+		zombie_deck = _shuffled_indices()
+		bank_changed.emit()
+	return added
 
 
 func normalize_answer(raw: String) -> String:
