@@ -15,6 +15,7 @@ const TEX_PLANT_CRYSTAL := preload("res://assets/pvp/plant_crystal.png")
 const TEX_ZOMBIE_CRYSTAL := preload("res://assets/pvp/zombie_crystal.png")
 const TEX_TROPHY := preload("res://assets/image/ui/ui_trophy/trophy_hi_res.png")
 const TEX_AWARD_RAYS := preload("res://assets/image/ui/ui_trophy/AwardRays.png")
+const TEX_FLAG_PARTS := preload("res://assets/image/ui/ui_progress_bar/FlagMeterParts.png")
 
 const TEX_PLANT_BANK := preload("res://assets/pvp/ui_icons/PlantSeedBank_7.png")
 const TEX_ZOMBIE_BANK := preload("res://assets/pvp/ui_icons/ZombieSeedBank_7.png")
@@ -105,6 +106,14 @@ var _last_p_hp: int = -1
 var _last_z_hp: int = -1
 var pause_banner: PanelContainer
 
+# PVE 经典关卡波次进度条控件
+var pve_wave_bar: ProgressBar
+var pve_wave_bar_track: Control
+var pve_wave_head: TextureRect
+var lbl_pve_wave_title: Label
+var lbl_pve_wave_sub: Label
+var lbl_pve_mower_pill: Label
+
 # ==============================================================================
 # 面板二：老师调试与题库面板 (teacher_panel) 控件引用
 # ==============================================================================
@@ -147,6 +156,10 @@ var file_dialog_export_stats: FileDialog
 var file_dialog_import_stats: FileDialog
 
 
+func _is_pve() -> bool:
+	return is_instance_valid(game) and game.is_pve_mode
+
+
 func setup_with_game(p_game: MainGamePvp) -> void:
 	game = p_game
 	_build_theme()
@@ -155,7 +168,8 @@ func setup_with_game(p_game: MainGamePvp) -> void:
 	game.pvp_match_ended.connect(_on_match_ended)
 	PvpSession.bank_changed.connect(_on_bank_changed)
 	_refresh_side_question("plant")
-	_refresh_side_question("zombie")
+	if not _is_pve():
+		_refresh_side_question("zombie")
 	_refresh_teacher_question_list()
 	_populate_bank_editor()
 	_refresh_choice_mode_buttons()
@@ -168,6 +182,8 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(game):
 		return
 	_update_card_cooldowns_live()
+	if _is_pve():
+		_update_pve_wave_progress_live()
 	if is_instance_valid(award_rays_rect) and gameover_modal.visible:
 		award_rays_rect.rotation += delta * 0.55
 
@@ -324,7 +340,8 @@ func _build_all_ui() -> void:
 
 	_build_student_top_bar()
 	_build_side_quiz_panel("plant", Rect2(0, 54, 306, 966))
-	_build_side_quiz_panel("zombie", Rect2(1454, 54, 306, 966))
+	if not _is_pve():
+		_build_side_quiz_panel("zombie", Rect2(1454, 54, 306, 966))
 	_build_center_arena_hud()
 	_build_student_tactical_footer()
 
@@ -360,7 +377,7 @@ func _build_student_top_bar() -> void:
 	brand_h.add_child(_make_icon_rect(TEX_SUN, Vector2(28, 28)))
 
 	var lbl_title := Label.new()
-	lbl_title.text = "植物大战僵尸 · 课堂双人对战"
+	lbl_title.text = "植物大战僵尸 · 课堂答题 PVE 经典版" if _is_pve() else "植物大战僵尸 · 课堂双人对战"
 	lbl_title.add_theme_font_size_override("font_size", 18)
 	lbl_title.add_theme_color_override("font_color", Color(1.0, 0.90, 0.36))
 	brand_h.add_child(lbl_title)
@@ -370,13 +387,13 @@ func _build_student_top_bar() -> void:
 	mode_tag.add_theme_stylebox_override("panel", _make_box(Color(0.12, 0.28, 0.18, 0.95), Color(0.36, 0.86, 0.52), 1, 10, 10, 3))
 	hbox.add_child(mode_tag)
 	var lbl_mtag := Label.new()
-	lbl_mtag.text = "学生对战面板"
+	lbl_mtag.text = "经典PVE闯关" if _is_pve() else "学生对战面板"
 	lbl_mtag.add_theme_font_size_override("font_size", 12)
 	lbl_mtag.add_theme_color_override("font_color", Color(0.72, 1.0, 0.80))
 	mode_tag.add_child(lbl_mtag)
 
 	lbl_battle_header_hint = Label.new()
-	lbl_battle_header_hint.text = "◆ 两侧独立答题解锁卡牌 → 摧毁对方基地水晶获胜！"
+	lbl_battle_header_hint.text = "◆ 左侧答题解锁植物卡 → 在草坪任意格子布阵，击退全部波次僵尸保卫家园！" if _is_pve() else "◆ 两侧独立答题解锁卡牌 → 摧毁对方基地水晶获胜！"
 	lbl_battle_header_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl_battle_header_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl_battle_header_hint.clip_text = true
@@ -607,7 +624,7 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 	var q_head := HBoxContainer.new()
 	q_vbox.add_child(q_head)
 	var lbl_q_tag := Label.new()
-	lbl_q_tag.text = "◆ 当前题目（异题防偷看）"
+	lbl_q_tag.text = "◆ 当前题目（答对即解锁植物）" if _is_pve() else "◆ 当前题目（异题防偷看）"
 	lbl_q_tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl_q_tag.add_theme_font_size_override("font_size", 13)
 	lbl_q_tag.add_theme_color_override("font_color", accent.lightened(0.32))
@@ -722,7 +739,10 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 	lbl_tip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl_tip.add_theme_font_size_override("font_size", 13)
 	if is_plant:
-		lbl_tip.text = "【植物出战三步曲】\n1. 在上方答题解锁植物卡\n2. 鼠标点顶部植物卡（或按住拖拽）\n3. 点击草坪左侧 1~5 列绿格立即种植！"
+		if _is_pve():
+			lbl_tip.text = "【经典 PVE 出战三步曲】\n1. 在上方答题解锁植物卡\n2. 鼠标点顶部植物卡（或按住拖拽）\n3. 点击草坪任意 1~9 列格子立即种植，守卫家园！"
+		else:
+			lbl_tip.text = "【植物出战三步曲】\n1. 在上方答题解锁植物卡\n2. 鼠标点顶部植物卡（或按住拖拽）\n3. 点击草坪左侧 1~5 列绿格立即种植！"
 		lbl_tip.add_theme_color_override("font_color", Color(0.78, 0.96, 0.84))
 	else:
 		lbl_tip.text = "【僵尸出战三步曲】\n1. 在上方答题解锁僵尸卡\n2. 鼠标点顶部僵尸卡（或按住拖拽）\n3. 点击草坪任意一行即可在该行末格出怪！"
@@ -873,14 +893,20 @@ func _refresh_side_question(side: String) -> void:
 
 func _refresh_quiz_scores() -> void:
 	var qs := PvpSession.quiz_stats
-	side_ui["plant"]["score"].text = "对 %d  错 %d" % [qs["plant_correct"], qs["plant_wrong"]]
-	side_ui["zombie"]["score"].text = "对 %d  错 %d" % [qs["zombie_correct"], qs["zombie_wrong"]]
+	if side_ui["plant"].has("score"):
+		side_ui["plant"]["score"].text = "对 %d  错 %d" % [qs["plant_correct"], qs["plant_wrong"]]
+	if not _is_pve() and side_ui["zombie"].has("score"):
+		side_ui["zombie"]["score"].text = "对 %d  错 %d" % [qs["zombie_correct"], qs["zombie_wrong"]]
 
 
 # ==============================================================================
 # 【面板一：学生对战面板】 3. 中央顶部对称卡槽托盘 + 双水晶血条 (306..1454, 54..190)
 # ==============================================================================
 func _build_center_arena_hud() -> void:
+	if _is_pve():
+		_build_pve_arena_hud()
+		return
+
 	var hud_bg := Panel.new()
 	hud_bg.position = Vector2(306, 54)
 	hud_bg.size = Vector2(1148, 136)
@@ -1107,19 +1133,239 @@ func _build_center_arena_hud() -> void:
 	pause_banner.add_child(lbl_pause)
 
 
+func _build_pve_arena_hud() -> void:
+	var hud_bg := Panel.new()
+	hud_bg.position = Vector2(306, 54)
+	hud_bg.size = Vector2(1454, 112)
+	hud_bg.add_theme_stylebox_override("panel", _make_box(Color(0.08, 0.12, 0.16, 0.98), Color(0.32, 0.46, 0.38, 0.95), 1, 0, 0, 0))
+	student_panel.add_child(hud_bg)
+
+	# 1) 左侧木质植物卡槽托盘 (540 x 92)
+	var p_tray := TextureRect.new()
+	p_tray.texture = TEX_PLANT_BANK
+	p_tray.position = Vector2(14, 10)
+	p_tray.size = Vector2(540, 92)
+	p_tray.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	p_tray.stretch_mode = TextureRect.STRETCH_SCALE
+	hud_bg.add_child(p_tray)
+
+	lbl_sun_val = Label.new()
+	lbl_sun_val.text = "150"
+	lbl_sun_val.position = Vector2(12, 62)
+	lbl_sun_val.size = Vector2(68, 25)
+	lbl_sun_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_sun_val.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl_sun_val.add_theme_font_size_override("font_size", 17)
+	lbl_sun_val.add_theme_color_override("font_color", Color(0.12, 0.08, 0.02))
+	p_tray.add_child(lbl_sun_val)
+
+	var p_cards_hbox := HBoxContainer.new()
+	p_cards_hbox.position = Vector2(98, 11)
+	p_cards_hbox.size = Vector2(430, 70)
+	p_cards_hbox.add_theme_constant_override("separation", 10)
+	p_tray.add_child(p_cards_hbox)
+
+	for i in range(PvpSession.PLANT_ORDER.size()):
+		var pid: int = PvpSession.PLANT_ORDER[i]
+		var w := _create_authentic_card_widget("plant", pid)
+		p_cards_hbox.add_child(w["root"])
+		plant_card_widgets[pid] = w
+
+	# 2) 原版铲子槽 (68 x 78)
+	shovel_holder = Panel.new()
+	shovel_holder.position = Vector2(566, 17)
+	shovel_holder.size = Vector2(68, 78)
+	shovel_holder.add_theme_stylebox_override("panel", _make_box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 6, 0, 0))
+	hud_bg.add_child(shovel_holder)
+
+	var sb_tex := TextureRect.new()
+	sb_tex.texture = TEX_SHOVEL_BANK
+	sb_tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+	sb_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	sb_tex.stretch_mode = TextureRect.STRETCH_SCALE
+	sb_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shovel_holder.add_child(sb_tex)
+
+	shovel_icon_rect = TextureRect.new()
+	shovel_icon_rect.texture = TEX_SHOVEL_HI
+	shovel_icon_rect.position = Vector2(6, 5)
+	shovel_icon_rect.size = Vector2(56, 60)
+	shovel_icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shovel_icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	shovel_icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shovel_holder.add_child(shovel_icon_rect)
+
+	var sh_hk := Label.new()
+	sh_hk.text = "铲子"
+	sh_hk.position = Vector2(2, 58)
+	sh_hk.size = Vector2(64, 18)
+	sh_hk.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sh_hk.add_theme_font_size_override("font_size", 11)
+	sh_hk.add_theme_color_override("font_color", Color(1.0, 0.96, 0.55))
+	sh_hk.add_theme_color_override("font_outline_color", Color.BLACK)
+	sh_hk.add_theme_constant_override("outline_size", 3)
+	sh_hk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shovel_holder.add_child(sh_hk)
+
+	var btn_shovel := Button.new()
+	btn_shovel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn_shovel.flat = true
+	btn_shovel.focus_mode = Control.FOCUS_NONE
+	btn_shovel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_shovel.tooltip_text = "鼠标点击（或拖拽）拿起铲子，点击草坪上的植物即可铲除（右键放下）"
+	btn_shovel.pressed.connect(func():
+		_release_text_focus()
+		game.toggle_pvp_shovel()
+	)
+	btn_shovel.gui_input.connect(func(ev: InputEvent):
+		var rect_local := Rect2(Vector2.ZERO, btn_shovel.size)
+		if ev is InputEventMouseMotion and (ev.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+			if not rect_local.has_point(ev.position):
+				_release_text_focus()
+				game.begin_shovel_drag()
+		elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and not ev.pressed:
+			if not rect_local.has_point(ev.position):
+				game.try_drop_active_hand_at_mouse()
+	)
+	shovel_holder.add_child(btn_shovel)
+
+	# 3) 右侧经典 PVE 关卡波次进度卡 (794 x 92)
+	var wave_card := PanelContainer.new()
+	wave_card.position = Vector2(648, 10)
+	wave_card.size = Vector2(792, 92)
+	wave_card.add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.11, 0.09, 0.96), Color(0.38, 0.78, 0.48, 0.90), 2, 10, 14, 8))
+	hud_bg.add_child(wave_card)
+
+	var wv := VBoxContainer.new()
+	wv.add_theme_constant_override("separation", 6)
+	wave_card.add_child(wv)
+
+	var w_top := HBoxContainer.new()
+	w_top.add_theme_constant_override("separation", 10)
+	wv.add_child(w_top)
+
+	lbl_pve_wave_title = Label.new()
+	lbl_pve_wave_title.text = "★ 准备布阵（10s后首波僵尸进场）"
+	lbl_pve_wave_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_pve_wave_title.add_theme_font_size_override("font_size", 16)
+	lbl_pve_wave_title.add_theme_color_override("font_color", Color(1.0, 0.92, 0.36))
+	w_top.add_child(lbl_pve_wave_title)
+
+	lbl_pve_wave_sub = Label.new()
+	lbl_pve_wave_sub.text = "场上僵尸：0  |  已消灭：0"
+	lbl_pve_wave_sub.add_theme_font_size_override("font_size", 14)
+	lbl_pve_wave_sub.add_theme_color_override("font_color", Color(0.84, 0.96, 0.88))
+	w_top.add_child(lbl_pve_wave_sub)
+
+	var mower_pill := PanelContainer.new()
+	mower_pill.add_theme_stylebox_override("panel", _make_box(Color(0.14, 0.24, 0.16, 0.96), Color(0.45, 0.88, 0.56), 1, 8, 10, 2))
+	w_top.add_child(mower_pill)
+	lbl_pve_mower_pill = Label.new()
+	lbl_pve_mower_pill.text = "小推车：5 / 5"
+	lbl_pve_mower_pill.add_theme_font_size_override("font_size", 13)
+	lbl_pve_mower_pill.add_theme_color_override("font_color", Color(0.75, 1.0, 0.82))
+	mower_pill.add_child(lbl_pve_mower_pill)
+
+	# 经典 PvZ 风格右向左推进波次进度条 + 红旗 + 小僵尸头
+	pve_wave_bar_track = Control.new()
+	pve_wave_bar_track.custom_minimum_size = Vector2(760, 36)
+	pve_wave_bar_track.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wv.add_child(pve_wave_bar_track)
+
+	pve_wave_bar = ProgressBar.new()
+	pve_wave_bar.position = Vector2(12, 12)
+	pve_wave_bar.size = Vector2(736, 18)
+	pve_wave_bar.min_value = 0.0
+	pve_wave_bar.max_value = 100.0
+	pve_wave_bar.value = 0.0
+	pve_wave_bar.fill_mode = ProgressBar.FILL_END_TO_BEGIN
+	pve_wave_bar.show_percentage = false
+	pve_wave_bar.add_theme_stylebox_override("background", _make_box(Color(0.05, 0.08, 0.07), Color(0.32, 0.62, 0.42), 2, 8, 0, 0))
+	pve_wave_bar.add_theme_stylebox_override("fill", _make_box(Color(0.24, 0.82, 0.36), Color(0.65, 1.0, 0.52), 0, 6, 0, 0))
+	pve_wave_bar_track.add_child(pve_wave_bar)
+
+	# 按总波次每 10 波生成原版红旗标（从右向左推进，最后一面旗在最左端）
+	var flag_count := maxi(1, int(game.pve_max_waves / 10))
+	var flag_pole_atlas := AtlasTexture.new()
+	flag_pole_atlas.atlas = TEX_FLAG_PARTS
+	flag_pole_atlas.region = Rect2(25, 4, 25, 25)
+	var flag_cloth_atlas := AtlasTexture.new()
+	flag_cloth_atlas.atlas = TEX_FLAG_PARTS
+	flag_cloth_atlas.region = Rect2(50, 1, 25, 25)
+	for fi in range(1, flag_count + 1):
+		var frac := float(fi * 10 - 1) / float(maxi(1, flag_count * 10 - 1))
+		var fx := 12.0 + 736.0 * (1.0 - frac) - 12.0
+		var pole := TextureRect.new()
+		pole.texture = flag_pole_atlas
+		pole.position = Vector2(fx, 0)
+		pole.size = Vector2(24, 24)
+		pole.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pve_wave_bar_track.add_child(pole)
+		var cloth := TextureRect.new()
+		cloth.texture = flag_cloth_atlas
+		cloth.position = Vector2(fx, -2)
+		cloth.size = Vector2(24, 24)
+		cloth.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pve_wave_bar_track.add_child(cloth)
+
+	var head_atlas := AtlasTexture.new()
+	head_atlas.atlas = TEX_FLAG_PARTS
+	head_atlas.region = Rect2(0, 0, 25, 25)
+	pve_wave_head = TextureRect.new()
+	pve_wave_head.texture = head_atlas
+	pve_wave_head.position = Vector2(734, 4)
+	pve_wave_head.size = Vector2(28, 28)
+	pve_wave_head.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pve_wave_head.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pve_wave_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pve_wave_bar_track.add_child(pve_wave_head)
+
+	# 暂停横幅（居中于 PVE 大草坪）
+	pause_banner = PanelContainer.new()
+	pause_banner.visible = false
+	pause_banner.position = Vector2(803, 520)
+	pause_banner.size = Vector2(460, 72)
+	pause_banner.add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.09, 0.15, 0.95), Color(1.0, 0.84, 0.26), 3, 12, 18, 12))
+	student_panel.add_child(pause_banner)
+	var lbl_pause := Label.new()
+	lbl_pause.text = "◆ 课堂闯关已暂停（点击右上角【继续】恢复战斗）"
+	lbl_pause.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_pause.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl_pause.add_theme_font_size_override("font_size", 17)
+	lbl_pause.add_theme_color_override("font_color", Color(1.0, 0.92, 0.36))
+	pause_banner.add_child(lbl_pause)
+
+
+func _update_pve_wave_progress_live() -> void:
+	if not _is_pve() or not is_instance_valid(pve_wave_bar):
+		return
+	var ratio := game.get_pve_progress_ratio()
+	pve_wave_bar.value = ratio * 100.0
+	if is_instance_valid(pve_wave_head):
+		pve_wave_head.position.x = 12.0 + 736.0 * (1.0 - ratio) - 14.0
+
+
 # ==============================================================================
 # 【面板一：学生对战面板】 4. 草坪底部轻量学生快捷操作条 (306..1454, 932..1020)
 # ==============================================================================
 func _build_student_tactical_footer() -> void:
 	var footer := Panel.new()
-	footer.position = Vector2(306, 932)
-	footer.size = Vector2(1148, 88)
+	if _is_pve():
+		footer.position = Vector2(306, 944)
+		footer.size = Vector2(1454, 76)
+	else:
+		footer.position = Vector2(306, 932)
+		footer.size = Vector2(1148, 88)
 	footer.add_theme_stylebox_override("panel", _make_box(Color(0.07, 0.11, 0.16, 0.99), Color(0.30, 0.40, 0.54, 1.0), 2, 0, 12, 8))
 	student_panel.add_child(footer)
 
 	var hbox := HBoxContainer.new()
-	hbox.position = Vector2(14, 10)
-	hbox.size = Vector2(1120, 68)
+	if _is_pve():
+		hbox.position = Vector2(16, 12)
+		hbox.size = Vector2(1422, 52)
+	else:
+		hbox.position = Vector2(14, 10)
+		hbox.size = Vector2(1120, 68)
 	hbox.add_theme_constant_override("separation", 12)
 	footer.add_child(hbox)
 
@@ -1135,15 +1381,20 @@ func _build_student_tactical_footer() -> void:
 	hbox.add_child(btn_cancel_hand)
 
 	lbl_footer_guide = Label.new()
-	lbl_footer_guide.text = "◆ 植物放置：点植物卡 → 点草坪左侧1~5列绿格\n◆ 僵尸放置：点僵尸卡 → 点草坪任意一行（在该行最后一格出怪）"
+	if _is_pve():
+		lbl_footer_guide.text = "◆ 经典 PVE 操作：在左侧答题解锁植物卡 → 点顶部木托盘植物卡（或按住拖拽）→ 点击草坪任意 1~9 列格子种植！右键随时取消选卡"
+	else:
+		lbl_footer_guide.text = "◆ 植物放置：点植物卡 → 点草坪左侧1~5列绿格\n◆ 僵尸放置：点僵尸卡 → 点草坪任意一行（在该行最后一格出怪）"
 	lbl_footer_guide.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl_footer_guide.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl_footer_guide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_footer_guide.add_theme_font_size_override("font_size", 13)
+	lbl_footer_guide.add_theme_font_size_override("font_size", 14 if _is_pve() else 13)
 	lbl_footer_guide.add_theme_color_override("font_color", Color(0.80, 0.92, 1.0))
 	hbox.add_child(lbl_footer_guide)
 
 	zombie_row_buttons.clear()
+	if _is_pve():
+		return
 	var z_quick_wrap := VBoxContainer.new()
 	z_quick_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
 	z_quick_wrap.add_theme_constant_override("separation", 3)
@@ -1347,10 +1598,10 @@ func _build_teacher_panel() -> void:
 	lbl_tsub.add_theme_color_override("font_color", Color(0.68, 0.84, 0.96))
 	title_col.add_child(lbl_tsub)
 
-	# 四大功能分类页签
+	# 四大功能分类页签（PVE 版同样完整保留 7 种僵尸数值调整页）
 	var tab_defs := [
 		["questions", "题库添加与修改", ICO_FOLDER],
-		["mode_global", "对战模式与全局数值", ICO_SPEED],
+		["mode_global", "闯关模式与全局数值" if _is_pve() else "对战模式与全局数值", ICO_SPEED],
 		["plants", "7种植物属性调整", TEX_SUN],
 		["zombies", "7种僵尸属性调整", TEX_BRAIN],
 	]
@@ -1397,7 +1648,7 @@ func _build_teacher_panel() -> void:
 	th_hbox.add_child(btn_apply_restart)
 
 	var btn_back_student := Button.new()
-	btn_back_student.text = "返回学生对战"
+	btn_back_student.text = "返回学生闯关" if _is_pve() else "返回学生对战"
 	btn_back_student.icon = ICO_PLAY
 	btn_back_student.custom_minimum_size = Vector2(156, 42)
 	btn_back_student.focus_mode = Control.FOCUS_NONE
@@ -1491,9 +1742,10 @@ func _build_teacher_questions_page() -> void:
 
 	t_target_opt = OptionButton.new()
 	t_target_opt.custom_minimum_size = Vector2(138, 40)
-	t_target_opt.add_item("加入共享题库", 0)
-	t_target_opt.add_item("立即发给植物方", 1)
-	t_target_opt.add_item("立即发给僵尸方", 2)
+	t_target_opt.add_item("加入题库" if _is_pve() else "加入共享题库", 0)
+	t_target_opt.add_item("立即出题给学生" if _is_pve() else "立即发给植物方", 1)
+	if not _is_pve():
+		t_target_opt.add_item("立即发给僵尸方", 2)
 	add_row.add_child(t_target_opt)
 
 	var btn_do_add := Button.new()
@@ -1855,30 +2107,31 @@ func _refresh_teacher_question_list() -> void:
 		rh.add_child(btn_sv)
 
 		var btn_to_p := Button.new()
-		btn_to_p.text = "发植物"
-		btn_to_p.custom_minimum_size = Vector2(62, 34)
+		btn_to_p.text = "发题" if _is_pve() else "发植物"
+		btn_to_p.custom_minimum_size = Vector2(54 if _is_pve() else 62, 34)
 		btn_to_p.focus_mode = Control.FOCUS_NONE
 		btn_to_p.add_theme_font_size_override("font_size", 12)
 		_apply_btn_color(btn_to_p, Color(0.14, 0.36, 0.24), Color(0.36, 0.78, 0.50))
 		btn_to_p.pressed.connect(func():
 			PvpSession.send_question_at_to_side(cur_i, "plant")
-			lbl_teacher_status.text = "★ 已将第 #%d 题定向发给植物方！" % (cur_i + 1)
+			lbl_teacher_status.text = "★ 已将第 #%d 题发给当前学生答题区！" % (cur_i + 1) if _is_pve() else "★ 已将第 #%d 题定向发给植物方！" % (cur_i + 1)
 			SoundManager.play_other_SFX("tap")
 		)
 		rh.add_child(btn_to_p)
 
-		var btn_to_z := Button.new()
-		btn_to_z.text = "发僵尸"
-		btn_to_z.custom_minimum_size = Vector2(62, 34)
-		btn_to_z.focus_mode = Control.FOCUS_NONE
-		btn_to_z.add_theme_font_size_override("font_size", 12)
-		_apply_btn_color(btn_to_z, Color(0.32, 0.18, 0.46), Color(0.72, 0.46, 0.96))
-		btn_to_z.pressed.connect(func():
-			PvpSession.send_question_at_to_side(cur_i, "zombie")
-			lbl_teacher_status.text = "★ 已将第 #%d 题定向发给僵尸方！" % (cur_i + 1)
-			SoundManager.play_other_SFX("tap")
-		)
-		rh.add_child(btn_to_z)
+		if not _is_pve():
+			var btn_to_z := Button.new()
+			btn_to_z.text = "发僵尸"
+			btn_to_z.custom_minimum_size = Vector2(62, 34)
+			btn_to_z.focus_mode = Control.FOCUS_NONE
+			btn_to_z.add_theme_font_size_override("font_size", 12)
+			_apply_btn_color(btn_to_z, Color(0.32, 0.18, 0.46), Color(0.72, 0.46, 0.96))
+			btn_to_z.pressed.connect(func():
+				PvpSession.send_question_at_to_side(cur_i, "zombie")
+				lbl_teacher_status.text = "★ 已将第 #%d 题定向发给僵尸方！" % (cur_i + 1)
+				SoundManager.play_other_SFX("tap")
+			)
+			rh.add_child(btn_to_z)
 
 		var btn_del := Button.new()
 		btn_del.text = "删除"
@@ -1931,12 +2184,21 @@ func _build_teacher_mode_global_page() -> void:
 	preset_hbox.add_theme_constant_override("separation", 12)
 	pv.add_child(preset_hbox)
 
-	var presets := [
-		["standard", "标准平衡局（推荐）", "双水晶 2000 血 · 开局 150 资源\n14 张卡牌默认锁定，答对 1 题解锁 1 卡，适合 5~8 分钟课堂标准 PK", Color(0.16, 0.36, 0.54), Color(0.42, 0.76, 1.0)],
-		["blitz", "3分钟下课闪电局", "双水晶 1200 血 · 开局 250 资源 · 回费翻倍\n节奏极快、火力猛烈，适合课间或随堂快速抽查", Color(0.46, 0.28, 0.12), Color(0.96, 0.70, 0.26)],
-		["endurance", "持久刷题拉锯局", "双水晶 3600 血 · 答题奖励大幅提升\n基地更耐打，鼓励学生多轮答题积累大军决战", Color(0.20, 0.36, 0.22), Color(0.48, 0.88, 0.52)],
-		["all_unlocked", "全卡解锁体验局", "开局双方 14 张王牌直接全部解锁！\n无需先解锁卡牌，答题直接领高额阳光/大脑，适合低年级快速上手", Color(0.36, 0.20, 0.50), Color(0.80, 0.50, 1.0)],
-	]
+	var presets := []
+	if _is_pve():
+		presets = [
+			["standard", "标准经典局（推荐）", "经典 20 波（2面红旗）· 1x 标准僵尸潮 · 5行小推车\n7 张植物卡默认锁定，答对 1 题解锁 1 卡，原汁原味课堂闯关", Color(0.16, 0.36, 0.54), Color(0.42, 0.76, 1.0)],
+			["blitz", "3分钟闪电通关局", "精简 10 波（1面红旗）· 开局 250 阳光 · 回阳更快\n植物冷却缩短 30%，适合课间或随堂快速体验通关", Color(0.46, 0.28, 0.12), Color(0.96, 0.70, 0.26)],
+			["endurance", "高难刷题拉锯局", "史诗 30 波（3面红旗）· 2x 双倍僵尸潮 · 答题奖励翻倍\n大规模僵尸压境，鼓励学生高速刷题布下全屏重火力", Color(0.20, 0.36, 0.22), Color(0.48, 0.88, 0.52)],
+			["all_unlocked", "全卡解锁体验局", "经典 20 波闯关 · 开局 7 张植物卡直接全部解锁！\n无需先解锁卡牌，答题直接领高额阳光，适合低年级快速上手", Color(0.36, 0.20, 0.50), Color(0.80, 0.50, 1.0)],
+		]
+	else:
+		presets = [
+			["standard", "标准平衡局（推荐）", "双水晶 2000 血 · 开局 150 资源\n14 张卡牌默认锁定，答对 1 题解锁 1 卡，适合 5~8 分钟课堂标准 PK", Color(0.16, 0.36, 0.54), Color(0.42, 0.76, 1.0)],
+			["blitz", "3分钟下课闪电局", "双水晶 1200 血 · 开局 250 资源 · 回费翻倍\n节奏极快、火力猛烈，适合课间或随堂快速抽查", Color(0.46, 0.28, 0.12), Color(0.96, 0.70, 0.26)],
+			["endurance", "持久刷题拉锯局", "双水晶 3600 血 · 答题奖励大幅提升\n基地更耐打，鼓励学生多轮答题积累大军决战", Color(0.20, 0.36, 0.22), Color(0.48, 0.88, 0.52)],
+			["all_unlocked", "全卡解锁体验局", "开局双方 14 张王牌直接全部解锁！\n无需先解锁卡牌，答题直接领高额阳光/大脑，适合低年级快速上手", Color(0.36, 0.20, 0.50), Color(0.80, 0.50, 1.0)],
+		]
 	for pr in presets:
 		var p_box := PanelContainer.new()
 		p_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1977,9 +2239,9 @@ func _build_teacher_mode_global_page() -> void:
 		)
 		box_v.add_child(pb)
 
-	# 2) 双水晶与全局经济细项调整网格
+	# 2) 全局经济与波次/双水晶细项调整网格
 	global_tuning_grid = GridContainer.new()
-	global_tuning_grid.columns = 4
+	global_tuning_grid.columns = 3 if _is_pve() else 4
 	global_tuning_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	global_tuning_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	global_tuning_grid.add_theme_constant_override("h_separation", 14)
@@ -2056,43 +2318,79 @@ func _build_teacher_units_page(cat_key: String) -> void:
 	top_bar.add_child(tb_h)
 
 	var lbl_info := Label.new()
-	lbl_info.text = ("★ 植物方 7 大参战单位属性微调（鼠标点击【-】【+】即时生效，也可直接输入数字回车）" if is_plants
-		else "★ 僵尸方 7 大参战单位属性微调（含路障/铁桶/报纸护甲、小丑早爆率、巨人与小鬼血量）")
+	if is_plants:
+		lbl_info.text = "★ 植物方 7 大参战单位属性微调（鼠标点击【-】【+】即时生效，也可直接输入数字回车）"
+	elif _is_pve():
+		lbl_info.text = "★ 经典 PVE 7 大僵尸数值调整（实时作用于后续波次进场的全部僵尸，可勾选控制是否参与自然出怪）"
+	else:
+		lbl_info.text = "★ 僵尸方 7 大参战单位属性微调（含路障/铁桶/报纸护甲、小丑早爆率、巨人与小鬼血量）"
 	lbl_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl_info.add_theme_font_size_override("font_size", 15)
 	lbl_info.add_theme_color_override("font_color", ac.lightened(0.30))
 	tb_h.add_child(lbl_info)
 
-	var btn_unlock_all := Button.new()
-	btn_unlock_all.text = "本阵营全部设为【开局已解锁】"
-	btn_unlock_all.icon = ICO_CHECK
-	btn_unlock_all.custom_minimum_size = Vector2(230, 36)
-	btn_unlock_all.focus_mode = Control.FOCUS_NONE
-	_apply_btn_color(btn_unlock_all, Color(0.16, 0.48, 0.28), Color(0.42, 0.92, 0.56))
-	btn_unlock_all.pressed.connect(func():
-		for k in PvpSession.cfg[cat_key].keys():
-			PvpSession.cfg[cat_key][k]["start_unlocked"] = true
-		PvpSession.save_stats()
-		_rebuild_all_tuning_grids()
-		lbl_teacher_status.text = "★ 已将该阵营 7 张卡牌全部设为开局解锁！"
-		SoundManager.play_other_SFX("points")
-	)
-	tb_h.add_child(btn_unlock_all)
+	if not is_plants and _is_pve():
+		var btn_all_spawn := Button.new()
+		btn_all_spawn.text = "7种僵尸全部参与出怪"
+		btn_all_spawn.icon = ICO_CHECK
+		btn_all_spawn.custom_minimum_size = Vector2(215, 36)
+		btn_all_spawn.focus_mode = Control.FOCUS_NONE
+		_apply_btn_color(btn_all_spawn, Color(0.16, 0.48, 0.28), Color(0.42, 0.92, 0.56))
+		btn_all_spawn.pressed.connect(func():
+			for k in PvpSession.cfg["zombies"].keys():
+				PvpSession.cfg["zombies"][k]["pve_enabled"] = true
+			PvpSession.save_stats()
+			_rebuild_all_tuning_grids()
+			lbl_teacher_status.text = "★ 已启用全部 7 种经典僵尸参与波次自然出怪！"
+			SoundManager.play_other_SFX("points")
+		)
+		tb_h.add_child(btn_all_spawn)
 
-	var btn_lock_all := Button.new()
-	btn_lock_all.text = "本阵营全部设为【需答题解锁】"
-	btn_lock_all.icon = ICO_LOCK
-	btn_lock_all.custom_minimum_size = Vector2(230, 36)
-	btn_lock_all.focus_mode = Control.FOCUS_NONE
-	btn_lock_all.pressed.connect(func():
-		for k in PvpSession.cfg[cat_key].keys():
-			PvpSession.cfg[cat_key][k]["start_unlocked"] = false
-		PvpSession.save_stats()
-		_rebuild_all_tuning_grids()
-		lbl_teacher_status.text = "★ 已恢复为标准答题解锁模式（重开新局生效）！"
-		SoundManager.play_other_SFX("tap")
-	)
-	tb_h.add_child(btn_lock_all)
+		var btn_basic_spawn := Button.new()
+		btn_basic_spawn.text = "仅出普通/路障/铁桶"
+		btn_basic_spawn.icon = ICO_SLIDERS
+		btn_basic_spawn.custom_minimum_size = Vector2(215, 36)
+		btn_basic_spawn.focus_mode = Control.FOCUS_NONE
+		btn_basic_spawn.pressed.connect(func():
+			for k in PvpSession.cfg["zombies"].keys():
+				PvpSession.cfg["zombies"][k]["pve_enabled"] = (str(k) in ["1", "3", "5"])
+			PvpSession.save_stats()
+			_rebuild_all_tuning_grids()
+			lbl_teacher_status.text = "★ 已切换为入门出怪池（仅普通/路障/铁桶僵尸）！"
+			SoundManager.play_other_SFX("tap")
+		)
+		tb_h.add_child(btn_basic_spawn)
+	else:
+		var btn_unlock_all := Button.new()
+		btn_unlock_all.text = "本阵营全部设为【开局已解锁】"
+		btn_unlock_all.icon = ICO_CHECK
+		btn_unlock_all.custom_minimum_size = Vector2(230, 36)
+		btn_unlock_all.focus_mode = Control.FOCUS_NONE
+		_apply_btn_color(btn_unlock_all, Color(0.16, 0.48, 0.28), Color(0.42, 0.92, 0.56))
+		btn_unlock_all.pressed.connect(func():
+			for k in PvpSession.cfg[cat_key].keys():
+				PvpSession.cfg[cat_key][k]["start_unlocked"] = true
+			PvpSession.save_stats()
+			_rebuild_all_tuning_grids()
+			lbl_teacher_status.text = "★ 已将该阵营 7 张卡牌全部设为开局解锁！"
+			SoundManager.play_other_SFX("points")
+		)
+		tb_h.add_child(btn_unlock_all)
+
+		var btn_lock_all := Button.new()
+		btn_lock_all.text = "本阵营全部设为【需答题解锁】"
+		btn_lock_all.icon = ICO_LOCK
+		btn_lock_all.custom_minimum_size = Vector2(230, 36)
+		btn_lock_all.focus_mode = Control.FOCUS_NONE
+		btn_lock_all.pressed.connect(func():
+			for k in PvpSession.cfg[cat_key].keys():
+				PvpSession.cfg[cat_key][k]["start_unlocked"] = false
+			PvpSession.save_stats()
+			_rebuild_all_tuning_grids()
+			lbl_teacher_status.text = "★ 已恢复为标准答题解锁模式（重开新局生效）！"
+			SoundManager.play_other_SFX("tap")
+		)
+		tb_h.add_child(btn_lock_all)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2134,15 +2432,27 @@ func _rebuild_all_tuning_grids() -> void:
 	if is_instance_valid(zombies_tuning_grid):
 		for ch in zombies_tuning_grid.get_children():
 			ch.queue_free()
-		var z_fields := {
-			1: [["cost", "大脑消耗", 0, 2000, 5], ["cooldown", "冷却秒数", 0.5, 60, 0.5], ["hp", "本体血量", 20, 20000, 10], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["bite_dps", "啃咬秒伤", 10, 2000, 10], ["crystal_dmg", "水晶单伤", 5, 2000, 5], ["unlock_questions", "解锁题数", 1, 10, 1]],
-			3: [["cost", "大脑消耗", 0, 2000, 5], ["cooldown", "冷却秒数", 0.5, 60, 0.5], ["hp", "本体血量", 20, 20000, 10], ["armor_hp", "路障护甲", 0, 20000, 20], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["crystal_dmg", "水晶单伤", 5, 2000, 5], ["unlock_questions", "解锁题数", 1, 10, 1]],
-			5: [["cost", "大脑消耗", 0, 2000, 5], ["cooldown", "冷却秒数", 0.5, 60, 0.5], ["hp", "本体血量", 20, 20000, 10], ["armor_hp", "铁桶护甲", 0, 30000, 50], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["crystal_dmg", "水晶单伤", 5, 2000, 5], ["unlock_questions", "解锁题数", 1, 10, 1]],
-			4: [["cost", "大脑消耗", 0, 2000, 5], ["cooldown", "冷却秒数", 0.5, 60, 0.5], ["hp", "本体血量", 20, 20000, 10], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["bite_dps", "啃咬秒伤", 10, 2000, 10], ["crystal_dmg", "水晶单伤", 5, 2000, 5], ["unlock_questions", "解锁题数", 1, 10, 1]],
-			16: [["cost", "大脑消耗", 0, 2000, 5], ["cooldown", "冷却秒数", 0.5, 60, 0.5], ["hp", "本体血量", 20, 20000, 10], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["early_prob", "早爆率%", 0, 100, 5], ["crystal_dmg", "炸水晶伤", 10, 5000, 20], ["unlock_questions", "解锁题数", 1, 10, 1]],
-			6: [["cost", "大脑消耗", 0, 2000, 5], ["cooldown", "冷却秒数", 0.5, 60, 0.5], ["hp", "本体血量", 20, 20000, 10], ["armor_hp", "报纸护甲", 0, 10000, 10], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["crystal_dmg", "水晶单伤", 5, 2000, 5], ["unlock_questions", "解锁题数", 1, 10, 1]],
-			24: [["cost", "大脑消耗", 0, 3000, 10], ["cooldown", "冷却秒数", 0.5, 90, 0.5], ["hp", "巨人血量", 100, 50000, 100], ["imp_hp", "小鬼血量", 20, 5000, 10], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["crystal_dmg", "砸水晶伤", 20, 5000, 20], ["unlock_questions", "解锁题数", 1, 10, 1]],
-		}
+		var z_fields := {}
+		if _is_pve():
+			z_fields = {
+				1: [["hp", "本体血量", 20, 20000, 10], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["bite_dps", "啃咬秒伤", 10, 2000, 10]],
+				3: [["hp", "本体血量", 20, 20000, 10], ["armor_hp", "路障护甲", 0, 20000, 20], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["bite_dps", "啃咬秒伤", 10, 2000, 10]],
+				5: [["hp", "本体血量", 20, 20000, 10], ["armor_hp", "铁桶护甲", 0, 30000, 50], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["bite_dps", "啃咬秒伤", 10, 2000, 10]],
+				4: [["hp", "本体血量", 20, 20000, 10], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["bite_dps", "啃咬秒伤", 10, 2000, 10]],
+				16: [["hp", "本体血量", 20, 20000, 10], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["early_prob", "早爆率%", 0, 100, 5]],
+				6: [["hp", "本体血量", 20, 20000, 10], ["armor_hp", "报纸护甲", 0, 10000, 10], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["bite_dps", "啃咬秒伤", 10, 2000, 10]],
+				24: [["hp", "巨人血量", 100, 50000, 100], ["imp_hp", "小鬼血量", 20, 5000, 10], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1]],
+			}
+		else:
+			z_fields = {
+				1: [["cost", "大脑消耗", 0, 2000, 5], ["cooldown", "冷却秒数", 0.5, 60, 0.5], ["hp", "本体血量", 20, 20000, 10], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["bite_dps", "啃咬秒伤", 10, 2000, 10], ["crystal_dmg", "水晶单伤", 5, 2000, 5], ["unlock_questions", "解锁题数", 1, 10, 1]],
+				3: [["cost", "大脑消耗", 0, 2000, 5], ["cooldown", "冷却秒数", 0.5, 60, 0.5], ["hp", "本体血量", 20, 20000, 10], ["armor_hp", "路障护甲", 0, 20000, 20], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["crystal_dmg", "水晶单伤", 5, 2000, 5], ["unlock_questions", "解锁题数", 1, 10, 1]],
+				5: [["cost", "大脑消耗", 0, 2000, 5], ["cooldown", "冷却秒数", 0.5, 60, 0.5], ["hp", "本体血量", 20, 20000, 10], ["armor_hp", "铁桶护甲", 0, 30000, 50], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["crystal_dmg", "水晶单伤", 5, 2000, 5], ["unlock_questions", "解锁题数", 1, 10, 1]],
+				4: [["cost", "大脑消耗", 0, 2000, 5], ["cooldown", "冷却秒数", 0.5, 60, 0.5], ["hp", "本体血量", 20, 20000, 10], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["bite_dps", "啃咬秒伤", 10, 2000, 10], ["crystal_dmg", "水晶单伤", 5, 2000, 5], ["unlock_questions", "解锁题数", 1, 10, 1]],
+				16: [["cost", "大脑消耗", 0, 2000, 5], ["cooldown", "冷却秒数", 0.5, 60, 0.5], ["hp", "本体血量", 20, 20000, 10], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["early_prob", "早爆率%", 0, 100, 5], ["crystal_dmg", "炸水晶伤", 10, 5000, 20], ["unlock_questions", "解锁题数", 1, 10, 1]],
+				6: [["cost", "大脑消耗", 0, 2000, 5], ["cooldown", "冷却秒数", 0.5, 60, 0.5], ["hp", "本体血量", 20, 20000, 10], ["armor_hp", "报纸护甲", 0, 10000, 10], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["crystal_dmg", "水晶单伤", 5, 2000, 5], ["unlock_questions", "解锁题数", 1, 10, 1]],
+				24: [["cost", "大脑消耗", 0, 3000, 10], ["cooldown", "冷却秒数", 0.5, 90, 0.5], ["hp", "巨人血量", 100, 50000, 100], ["imp_hp", "小鬼血量", 20, 5000, 10], ["speed_scale", "移速倍率", 0.2, 4.0, 0.1], ["crystal_dmg", "砸水晶伤", 20, 5000, 20], ["unlock_questions", "解锁题数", 1, 10, 1]],
+			}
 		for zid in PvpSession.ZOMBIE_ORDER:
 			var dict_ref: Dictionary = PvpSession.cfg["zombies"][str(zid)]
 			zombies_tuning_grid.add_child(_create_unit_tuning_card("zombie", zid, dict_ref, ZOMBIE_ROLES[zid], z_fields[zid], Color(0.70, 0.40, 0.96)))
@@ -2151,30 +2461,49 @@ func _rebuild_all_tuning_grids() -> void:
 		for ch in global_tuning_grid.get_children():
 			ch.queue_free()
 		var g_ref: Dictionary = PvpSession.cfg["global"]
-		var groups := [
-			["◆ 基地双水晶配置", [
-				["plant_crystal_max_hp", "植物水晶总血量", 100, 50000, 100],
-				["zombie_crystal_max_hp", "僵尸水晶总血量", 100, 50000, 100],
-				["bullet_to_crystal_mult", "植物打水晶倍率", 0.1, 10.0, 0.1],
-			]],
-			["◆ 植物方阳光经济", [
-				["initial_sun", "开局初始阳光", 0, 9999, 25],
-				["sun_regen_amount", "每次恢复阳光", 0, 500, 5],
-				["sun_regen_sec", "恢复间隔秒数", 0.5, 60.0, 0.5],
-			]],
-			["◆ 僵尸方大脑经济", [
-				["initial_brain", "开局初始大脑", 0, 9999, 25],
-				["brain_regen_amount", "每次恢复大脑", 0, 500, 5],
-				["brain_regen_sec", "恢复间隔秒数", 0.5, 60.0, 0.5],
-			]],
-			["◆ 课堂答题激励配置", [
-				["unlock_gift_res", "解锁赠礼资源", 0, 1000, 5],
-				["quiz_bonus_sun", "满卡答对奖阳光", 0, 1000, 5],
-				["quiz_bonus_brain", "满卡答对奖大脑", 0, 1000, 5],
-			]],
-		]
+		var groups := []
+		if _is_pve():
+			groups = [
+				["◆ 经典波次与防线配置", [
+					["pve_max_waves", "总波次数(每10波1旗)", 10, 50, 10],
+					["pve_zombie_multy", "僵尸出怪倍率", 1, 5, 1],
+					["pve_first_wave_delay", "首波进场延迟(秒)", 2.0, 40.0, 1.0],
+				], true],
+				["◆ 植物方阳光经济", [
+					["initial_sun", "开局初始阳光", 0, 9999, 25],
+					["sun_regen_amount", "每次恢复阳光", 0, 500, 5],
+					["sun_regen_sec", "恢复间隔秒数", 0.5, 60.0, 0.5],
+				], false],
+				["◆ 课堂答题激励配置", [
+					["unlock_gift_res", "解锁赠礼阳光", 0, 1000, 5],
+					["quiz_bonus_sun", "满卡答对奖阳光", 0, 1000, 5],
+				], false],
+			]
+		else:
+			groups = [
+				["◆ 基地双水晶配置", [
+					["plant_crystal_max_hp", "植物水晶总血量", 100, 50000, 100],
+					["zombie_crystal_max_hp", "僵尸水晶总血量", 100, 50000, 100],
+					["bullet_to_crystal_mult", "植物打水晶倍率", 0.1, 10.0, 0.1],
+				], false],
+				["◆ 植物方阳光经济", [
+					["initial_sun", "开局初始阳光", 0, 9999, 25],
+					["sun_regen_amount", "每次恢复阳光", 0, 500, 5],
+					["sun_regen_sec", "恢复间隔秒数", 0.5, 60.0, 0.5],
+				], false],
+				["◆ 僵尸方大脑经济", [
+					["initial_brain", "开局初始大脑", 0, 9999, 25],
+					["brain_regen_amount", "每次恢复大脑", 0, 500, 5],
+					["brain_regen_sec", "恢复间隔秒数", 0.5, 60.0, 0.5],
+				], false],
+				["◆ 课堂答题激励配置", [
+					["unlock_gift_res", "解锁赠礼资源", 0, 1000, 5],
+					["quiz_bonus_sun", "满卡答对奖阳光", 0, 1000, 5],
+					["quiz_bonus_brain", "满卡答对奖大脑", 0, 1000, 5],
+				], false],
+			]
 		for grp in groups:
-			global_tuning_grid.add_child(_create_global_tuning_card(str(grp[0]), g_ref, grp[1]))
+			global_tuning_grid.add_child(_create_global_tuning_card(str(grp[0]), g_ref, grp[1], bool(grp[2])))
 
 	_is_rebuilding_tuning = false
 
@@ -2221,17 +2550,30 @@ func _create_unit_tuning_card(side: String, cid: int, dict_ref: Dictionary, role
 	title_col.add_child(lbl_role)
 
 	var cb := CheckBox.new()
-	cb.text = "开局解锁"
-	cb.button_pressed = bool(dict_ref.get("start_unlocked", false))
-	cb.focus_mode = Control.FOCUS_NONE
-	cb.add_theme_font_size_override("font_size", 12)
-	cb.toggled.connect(func(pressed: bool):
-		if _is_rebuilding_tuning:
-			return
-		dict_ref["start_unlocked"] = pressed
-		PvpSession.save_stats()
-		lbl_teacher_status.text = "★ 已更新【%s】开局解锁设置" % dict_ref.get("name", "")
-	)
+	if side == "zombie" and _is_pve():
+		cb.text = "参与出怪"
+		cb.button_pressed = bool(dict_ref.get("pve_enabled", true))
+		cb.focus_mode = Control.FOCUS_NONE
+		cb.add_theme_font_size_override("font_size", 12)
+		cb.toggled.connect(func(pressed: bool):
+			if _is_rebuilding_tuning:
+				return
+			dict_ref["pve_enabled"] = pressed
+			PvpSession.save_stats()
+			lbl_teacher_status.text = "★ 已更新【%s】自然出怪开关（下一波立即生效）" % dict_ref.get("name", "")
+		)
+	else:
+		cb.text = "开局解锁"
+		cb.button_pressed = bool(dict_ref.get("start_unlocked", false))
+		cb.focus_mode = Control.FOCUS_NONE
+		cb.add_theme_font_size_override("font_size", 12)
+		cb.toggled.connect(func(pressed: bool):
+			if _is_rebuilding_tuning:
+				return
+			dict_ref["start_unlocked"] = pressed
+			PvpSession.save_stats()
+			lbl_teacher_status.text = "★ 已更新【%s】开局解锁设置" % dict_ref.get("name", "")
+		)
 	top.add_child(cb)
 
 	var btn_rst := Button.new()
@@ -2264,7 +2606,7 @@ func _create_unit_tuning_card(side: String, cid: int, dict_ref: Dictionary, role
 	return pc
 
 
-func _create_global_tuning_card(title: String, dict_ref: Dictionary, fields: Array) -> PanelContainer:
+func _create_global_tuning_card(title: String, dict_ref: Dictionary, fields: Array, include_mower_toggle: bool = false) -> PanelContainer:
 	var pc := PanelContainer.new()
 	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pc.custom_minimum_size = Vector2(415, 0)
@@ -2282,6 +2624,21 @@ func _create_global_tuning_card(title: String, dict_ref: Dictionary, fields: Arr
 
 	for f in fields:
 		v.add_child(_create_spin_field(dict_ref, str(f[0]), str(f[1]), float(f[2]), float(f[3]), float(f[4])))
+
+	if include_mower_toggle:
+		var cb_m := CheckBox.new()
+		cb_m.text = "启用经典 5 行小推车防线（重开新局生效）"
+		cb_m.button_pressed = bool(dict_ref.get("pve_enable_lawnmowers", true))
+		cb_m.focus_mode = Control.FOCUS_NONE
+		cb_m.add_theme_font_size_override("font_size", 13)
+		cb_m.toggled.connect(func(pressed: bool):
+			if _is_rebuilding_tuning:
+				return
+			dict_ref["pve_enable_lawnmowers"] = pressed
+			PvpSession.save_stats()
+			lbl_teacher_status.text = "★ 已%s经典 5 行小推车（点右上角重开生效）" % ("启用" if pressed else "关闭")
+		)
+		v.add_child(cb_m)
 
 	return pc
 
@@ -2372,7 +2729,7 @@ func _build_modals_and_dialogs() -> void:
 	var gm_head := HBoxContainer.new()
 	gm_v.add_child(gm_head)
 	var gm_title := Label.new()
-	gm_title.text = "★ 植物大战僵尸 · 课堂双人 PVP 玩法与双面板指南"
+	gm_title.text = "★ 植物大战僵尸 · 课堂答题 PVE 经典版玩法指南" if _is_pve() else "★ 植物大战僵尸 · 课堂双人 PVP 玩法与双面板指南"
 	gm_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gm_title.add_theme_font_size_override("font_size", 21)
 	gm_title.add_theme_color_override("font_color", Color(1.0, 0.90, 0.36))
@@ -2390,7 +2747,21 @@ func _build_modals_and_dialogs() -> void:
 	gm_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	gm_body.add_theme_font_size_override("font_size", 15)
 	gm_body.add_theme_color_override("font_color", Color(0.90, 0.95, 1.0))
-	gm_body.text = """【一、学生对战面板（纯净课堂对战视图）】
+	if _is_pve():
+		gm_body.text = """【一、经典 PVE 课堂闯关玩法】
+1. 经典波次攻防：还原原版植物大战僵尸自然波次进场逻辑（含普通波、旗帜大波与最后一波红字预警），配备 5 行经典小推车防线！
+2. 胜负条件：击退全部波次并清空场上最后一只僵尸即获胜通关；若僵尸突破防线进入左侧房屋则失败。
+3. 答题解锁植物（模式 A）：开局 7 张经典植物卡默认锁定，在左侧答题区每答对 1 题永久解锁目标卡牌（点击顶部其它锁卡可自由切换优先解锁目标）；7 张全解锁后继续答对题直接领取额外阳光奖励！
+4. 丝滑纯鼠标操作（支持【点击放置】与【按住拖拽放置】）：
+   · 种植物：点顶部已解锁植物卡 → 点击草坪任意 1~9 列格子即可种植；点【铲子】再点植物可铲除。
+   · 取消选中：鼠标右键点击任意处，或点击草坪下方【放下卡牌/铲子】按钮。
+
+【二、老师调试与题库面板（点击右上角金色按钮进入）】
+1. 进入老师面板时后台闯关自动暂停，点击【返回学生对战】即可无缝恢复进度。
+2. 题库增删改查：随时新增、逐条修改题目与答案、一键切换 5 大学科题库、开启【全题四选一】或导入导出 TXT/CSV/JSON 题库。
+3. 完整保留 7 种植物 & 7 种僵尸数值调整：可随时微调植物费用/冷却/伤害以及僵尸血量/护甲/移速/啃咬伤害/小丑早爆率/巨人小鬼血量，并可自由配置总波次数与僵尸出怪倍率！"""
+	else:
+		gm_body.text = """【一、学生对战面板（纯净课堂对战视图）】
 1. 双方水晶胜负：植物方守护左侧【植物生命水晶】，僵尸方守护右侧【僵尸暗影水晶】，先击碎对方水晶者获胜！
 2. 僵尸肉身挡弹：植物常态向右射击；若该行有僵尸推进，僵尸会替水晶挡下子弹；若该行无僵尸阻挡，子弹将直击僵尸水晶！
 3. 异题答题开卡：开局双方卡牌默认锁定，左右双方同时抽取不同题目，每答对 1 题永久解锁目标卡牌（点击其它锁卡可切换目标）。
@@ -2520,7 +2891,7 @@ func _build_modals_and_dialogs() -> void:
 	file_dialog_export_stats.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 	file_dialog_export_stats.access = FileDialog.ACCESS_FILESYSTEM
 	file_dialog_export_stats.use_native_dialog = true
-	file_dialog_export_stats.current_file = "pvz_pvp_stats.json"
+	file_dialog_export_stats.current_file = "pvz_pve_stats.json" if _is_pve() else "pvz_pvp_stats.json"
 	file_dialog_export_stats.filters = PackedStringArray(["*.json ; 数值配置 JSON"])
 	file_dialog_export_stats.file_selected.connect(func(path: String):
 		var f := FileAccess.open(path, FileAccess.WRITE)
@@ -2571,7 +2942,8 @@ func _on_bank_changed() -> void:
 	_refresh_teacher_question_list()
 	_refresh_choice_mode_buttons()
 	_refresh_side_question("plant")
-	_refresh_side_question("zombie")
+	if not _is_pve():
+		_refresh_side_question("zombie")
 
 
 # ==============================================================================
@@ -2581,7 +2953,8 @@ func _refresh_all_state() -> void:
 	if not is_instance_valid(game):
 		return
 	lbl_sun_val.text = str(game.sun_amount)
-	lbl_brain_val.text = str(game.brain_amount)
+	if not _is_pve() and is_instance_valid(lbl_brain_val):
+		lbl_brain_val.text = str(game.brain_amount)
 
 	# 铲子状态
 	shovel_icon_rect.visible = not game.is_shovel_selected
@@ -2597,16 +2970,20 @@ func _refresh_all_state() -> void:
 		_apply_btn_color(btn_cancel_hand, Color(0.55, 0.22, 0.20), Color(1.0, 0.86, 0.28))
 		lbl_battle_header_hint.text = "★ 当前手持【铲子】→ 请点击草坪上已种植的植物将其铲除（右键取消）"
 		lbl_battle_header_hint.add_theme_color_override("font_color", Color(1.0, 0.78, 0.55))
-		lbl_footer_guide.text = "★ 已拿起【铲子】→ 鼠标移到左侧草坪已有植物上点击左键即可铲除（右键取消）"
+		lbl_footer_guide.text = "★ 已拿起【铲子】→ 鼠标移到草坪已有植物上点击左键即可铲除（右键取消）"
 	elif game.selected_plant_id != -1:
 		var pn := str(PvpSession.cfg["plants"][str(game.selected_plant_id)].get("name", "植物"))
 		btn_cancel_hand.disabled = false
 		btn_cancel_hand.text = "放下【%s】(或右键)" % pn
 		_apply_btn_color(btn_cancel_hand, Color(0.18, 0.46, 0.26), Color(0.45, 0.98, 0.60))
-		lbl_battle_header_hint.text = "★ 已选中【%s】→ 请点击草坪左侧第 1~5 列绿色发光格子种植（右键取消）" % pn
+		if _is_pve():
+			lbl_battle_header_hint.text = "★ 已选中【%s】→ 请点击草坪任意绿色格子种植（右键取消）" % pn
+			lbl_footer_guide.text = "★ 已拿起植物【%s】→ 鼠标移到草坪任意 1~9 列格子，单击左键立即种植！" % pn
+		else:
+			lbl_battle_header_hint.text = "★ 已选中【%s】→ 请点击草坪左侧第 1~5 列绿色发光格子种植（右键取消）" % pn
+			lbl_footer_guide.text = "★ 已拿起植物【%s】→ 鼠标移到草坪左半场绿色格子（1~5列），单击左键立即种植！" % pn
 		lbl_battle_header_hint.add_theme_color_override("font_color", Color(0.52, 1.0, 0.68))
-		lbl_footer_guide.text = "★ 已拿起植物【%s】→ 鼠标移到草坪左半场绿色格子（1~5列），单击左键立即种植！" % pn
-	elif game.selected_zombie_id != -1:
+	elif not _is_pve() and game.selected_zombie_id != -1:
 		var zn := str(PvpSession.cfg["zombies"][str(game.selected_zombie_id)].get("name", "僵尸"))
 		btn_cancel_hand.disabled = false
 		btn_cancel_hand.text = "放下【%s】(或右键)" % zn
@@ -2618,47 +2995,64 @@ func _refresh_all_state() -> void:
 		btn_cancel_hand.disabled = true
 		btn_cancel_hand.text = "当前未拿起卡牌"
 		_apply_btn_color(btn_cancel_hand, Color(0.12, 0.16, 0.20), Color(0.26, 0.34, 0.42), Color(0.62, 0.70, 0.78))
-		lbl_battle_header_hint.text = "◆ 两侧独立答题解锁卡牌 → 摧毁对方基地水晶获胜！"
-		lbl_battle_header_hint.add_theme_color_override("font_color", Color(0.84, 0.93, 1.0))
-		lbl_footer_guide.text = "◆ 植物放置：点植物卡 → 点草坪左侧1~5列绿格   |   ◆ 僵尸放置：点僵尸卡 → 点草坪任意一行（在该行最后一格出怪）"
-
-	var z_sel := (game.selected_zombie_id != -1)
-	for rb in zombie_row_buttons:
-		if z_sel:
-			_apply_btn_color(rb, Color(0.48, 0.22, 0.72), Color(1.0, 0.88, 0.32))
+		if _is_pve():
+			lbl_battle_header_hint.text = "◆ 左侧答题解锁植物卡 → 在草坪任意格子布阵，击退全部波次僵尸保卫家园！"
+			lbl_footer_guide.text = "◆ 经典 PVE 操作：在左侧答题解锁植物卡 → 点顶部木托盘植物卡（或按住拖拽）→ 点击草坪任意 1~9 列格子种植！右键取消"
 		else:
-			_apply_btn_color(rb, Color(0.28, 0.15, 0.42), Color(0.62, 0.38, 0.86))
+			lbl_battle_header_hint.text = "◆ 两侧独立答题解锁卡牌 → 摧毁对方基地水晶获胜！"
+			lbl_footer_guide.text = "◆ 植物放置：点植物卡 → 点草坪左侧1~5列绿格   |   ◆ 僵尸放置：点僵尸卡 → 点草坪任意一行（在该行最后一格出怪）"
+		lbl_battle_header_hint.add_theme_color_override("font_color", Color(0.84, 0.93, 1.0))
 
-	# 双水晶血条 + 残影过渡
-	bar_plant_crystal.max_value = maxi(1, game.plant_crystal_max_hp)
-	bar_plant_lag.max_value = bar_plant_crystal.max_value
-	bar_plant_crystal.value = game.plant_crystal_hp
-	if _last_p_hp < 0 or game.plant_crystal_hp > _last_p_hp:
-		bar_plant_lag.value = game.plant_crystal_hp
-	elif game.plant_crystal_hp < _last_p_hp:
-		create_tween().tween_property(bar_plant_lag, "value", float(game.plant_crystal_hp), 0.42).set_ease(Tween.EASE_OUT)
-	_last_p_hp = game.plant_crystal_hp
-	var p_pct := roundi(100.0 * float(game.plant_crystal_hp) / float(maxi(1, game.plant_crystal_max_hp)))
-	lbl_plant_crystal.text = "植物生命水晶  %d / %d (%d%%)" % [game.plant_crystal_hp, game.plant_crystal_max_hp, p_pct]
+	if _is_pve():
+		if is_instance_valid(lbl_pve_wave_title):
+			lbl_pve_wave_title.text = "★ " + game.pve_status_text
+		if is_instance_valid(lbl_pve_wave_sub):
+			lbl_pve_wave_sub.text = "场上僵尸：%d  |  已消灭：%d" % [game.get_pve_alive_zombies(), game.pve_zombies_killed]
+		if is_instance_valid(lbl_pve_mower_pill):
+			var mowers_left := game.get_pve_lawnmowers_left()
+			var mowers_enabled := bool(PvpSession.cfg["global"].get("pve_enable_lawnmowers", true))
+			lbl_pve_mower_pill.text = ("小推车：%d / 5" % mowers_left) if mowers_enabled else "小推车：已关闭"
+		_update_pve_wave_progress_live()
+	else:
+		var z_sel := (game.selected_zombie_id != -1)
+		for rb in zombie_row_buttons:
+			if z_sel:
+				_apply_btn_color(rb, Color(0.48, 0.22, 0.72), Color(1.0, 0.88, 0.32))
+			else:
+				_apply_btn_color(rb, Color(0.28, 0.15, 0.42), Color(0.62, 0.38, 0.86))
 
-	bar_zombie_crystal.max_value = maxi(1, game.zombie_crystal_max_hp)
-	bar_zombie_lag.max_value = bar_zombie_crystal.max_value
-	bar_zombie_crystal.value = game.zombie_crystal_hp
-	if _last_z_hp < 0 or game.zombie_crystal_hp > _last_z_hp:
-		bar_zombie_lag.value = game.zombie_crystal_hp
-	elif game.zombie_crystal_hp < _last_z_hp:
-		create_tween().tween_property(bar_zombie_lag, "value", float(game.zombie_crystal_hp), 0.42).set_ease(Tween.EASE_OUT)
-	_last_z_hp = game.zombie_crystal_hp
-	var z_pct := roundi(100.0 * float(game.zombie_crystal_hp) / float(maxi(1, game.zombie_crystal_max_hp)))
-	lbl_zombie_crystal.text = "僵尸暗影水晶  %d / %d (%d%%)" % [game.zombie_crystal_hp, game.zombie_crystal_max_hp, z_pct]
+		# 双水晶血条 + 残影过渡
+		bar_plant_crystal.max_value = maxi(1, game.plant_crystal_max_hp)
+		bar_plant_lag.max_value = bar_plant_crystal.max_value
+		bar_plant_crystal.value = game.plant_crystal_hp
+		if _last_p_hp < 0 or game.plant_crystal_hp > _last_p_hp:
+			bar_plant_lag.value = game.plant_crystal_hp
+		elif game.plant_crystal_hp < _last_p_hp:
+			create_tween().tween_property(bar_plant_lag, "value", float(game.plant_crystal_hp), 0.42).set_ease(Tween.EASE_OUT)
+		_last_p_hp = game.plant_crystal_hp
+		var p_pct := roundi(100.0 * float(game.plant_crystal_hp) / float(maxi(1, game.plant_crystal_max_hp)))
+		lbl_plant_crystal.text = "植物生命水晶  %d / %d (%d%%)" % [game.plant_crystal_hp, game.plant_crystal_max_hp, p_pct]
+
+		bar_zombie_crystal.max_value = maxi(1, game.zombie_crystal_max_hp)
+		bar_zombie_lag.max_value = bar_zombie_crystal.max_value
+		bar_zombie_crystal.value = game.zombie_crystal_hp
+		if _last_z_hp < 0 or game.zombie_crystal_hp > _last_z_hp:
+			bar_zombie_lag.value = game.zombie_crystal_hp
+		elif game.zombie_crystal_hp < _last_z_hp:
+			create_tween().tween_property(bar_zombie_lag, "value", float(game.zombie_crystal_hp), 0.42).set_ease(Tween.EASE_OUT)
+		_last_z_hp = game.zombie_crystal_hp
+		var z_pct := roundi(100.0 * float(game.zombie_crystal_hp) / float(maxi(1, game.zombie_crystal_max_hp)))
+		lbl_zombie_crystal.text = "僵尸暗影水晶  %d / %d (%d%%)" % [game.zombie_crystal_hp, game.zombie_crystal_max_hp, z_pct]
 
 	for pid in PvpSession.PLANT_ORDER:
 		_refresh_single_card_widget("plant", pid, plant_card_widgets[pid])
-	for zid in PvpSession.ZOMBIE_ORDER:
-		_refresh_single_card_widget("zombie", zid, zombie_card_widgets[zid])
+	if not _is_pve():
+		for zid in PvpSession.ZOMBIE_ORDER:
+			_refresh_single_card_widget("zombie", zid, zombie_card_widgets[zid])
 
 	_refresh_unlock_target_box("plant")
-	_refresh_unlock_target_box("zombie")
+	if not _is_pve():
+		_refresh_unlock_target_box("zombie")
 	_refresh_quiz_scores()
 
 
@@ -2717,8 +3111,9 @@ func _refresh_single_card_widget(side: String, cid: int, w: Dictionary) -> void:
 func _update_card_cooldowns_live() -> void:
 	for pid in PvpSession.PLANT_ORDER:
 		_sync_single_cd("plant", pid, plant_card_widgets[pid])
-	for zid in PvpSession.ZOMBIE_ORDER:
-		_sync_single_cd("zombie", zid, zombie_card_widgets[zid])
+	if not _is_pve():
+		for zid in PvpSession.ZOMBIE_ORDER:
+			_sync_single_cd("zombie", zid, zombie_card_widgets[zid])
 
 
 func _sync_single_cd(side: String, cid: int, w: Dictionary) -> void:
@@ -2797,17 +3192,33 @@ func _on_match_ended(winner: String) -> void:
 		teacher_panel.visible = false
 		student_panel.visible = true
 	var qs := PvpSession.quiz_stats
-	if winner == "plant":
-		lbl_winner_title.text = "★ 植物方获胜！成功击碎僵尸暗影水晶！"
-		lbl_winner_title.add_theme_color_override("font_color", Color(0.38, 1.0, 0.56))
+	if _is_pve():
+		if winner == "plant":
+			lbl_winner_title.text = "★ 守卫家园成功！已击退全部 %d 波僵尸！" % game.pve_max_waves
+			lbl_winner_title.add_theme_color_override("font_color", Color(0.38, 1.0, 0.56))
+			lbl_winner_summary.text = "本局经典 PVE 课堂战报：\n答对题目：%d 题  |  答错：%d 次\n累计消灭僵尸：%d 只  |  剩余小推车：%d 辆" % [
+				qs["plant_correct"], qs["plant_wrong"],
+				game.pve_zombies_killed, game.get_pve_lawnmowers_left(),
+			]
+		else:
+			lbl_winner_title.text = "★ 僵尸吃掉了你的脑子！"
+			lbl_winner_title.add_theme_color_override("font_color", Color(1.0, 0.44, 0.44))
+			lbl_winner_summary.text = "本局防守至第 %d / %d 波\n答对题目：%d 题  |  答错：%d 次  |  累计消灭僵尸：%d 只" % [
+				maxi(1, game.pve_curr_wave), game.pve_max_waves,
+				qs["plant_correct"], qs["plant_wrong"], game.pve_zombies_killed,
+			]
 	else:
-		lbl_winner_title.text = "★ 僵尸方获胜！成功攻破植物生命水晶！"
-		lbl_winner_title.add_theme_color_override("font_color", Color(0.90, 0.56, 1.0))
+		if winner == "plant":
+			lbl_winner_title.text = "★ 植物方获胜！成功击碎僵尸暗影水晶！"
+			lbl_winner_title.add_theme_color_override("font_color", Color(0.38, 1.0, 0.56))
+		else:
+			lbl_winner_title.text = "★ 僵尸方获胜！成功攻破植物生命水晶！"
+			lbl_winner_title.add_theme_color_override("font_color", Color(0.90, 0.56, 1.0))
 
-	lbl_winner_summary.text = "本局课堂答题战报：\n植物方：答对 %d 题  |  答错 %d 次\n僵尸方：答对 %d 题  |  答错 %d 次" % [
-		qs["plant_correct"], qs["plant_wrong"],
-		qs["zombie_correct"], qs["zombie_wrong"],
-	]
+		lbl_winner_summary.text = "本局课堂答题战报：\n植物方：答对 %d 题  |  答错 %d 次\n僵尸方：答对 %d 题  |  答错 %d 次" % [
+			qs["plant_correct"], qs["plant_wrong"],
+			qs["zombie_correct"], qs["zombie_wrong"],
+		]
 	gameover_modal.visible = true
 
 

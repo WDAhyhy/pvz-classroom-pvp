@@ -5,7 +5,11 @@ signal stats_changed
 signal bank_changed
 
 const SAVE_STATS_PATH := "user://pvp_custom_stats_v1.json"
+const SAVE_PVE_STATS_PATH := "user://pve_custom_stats_v1.json"
 const SAVE_BANK_PATH := "user://pvp_question_bank_v1.json"
+
+## 当前是否为独立 PVE 经典版（通过导出特性 pve_edition、命令行 --pve 或 MainGamePve 场景激活）
+var is_pve_edition: bool = false
 
 ## 首期客户指定的 7 大经典植物（对应 CharacterRegistry.PlantType 枚举值）
 const PLANT_ORDER: Array[int] = [
@@ -68,11 +72,25 @@ var all_quiz_choice_mode: bool = false
 
 
 func _ready() -> void:
+	is_pve_edition = OS.has_feature("pve_edition") or OS.get_cmdline_user_args().has("--pve")
 	cfg = get_default_config()
 	_load_saved_stats()
 	bank = get_default_question_bank()
 	_load_saved_bank()
 	reset_quiz_for_new_match()
+
+
+func get_stats_save_path() -> String:
+	return SAVE_PVE_STATS_PATH if is_pve_edition else SAVE_STATS_PATH
+
+
+func set_edition_mode(pve: bool) -> void:
+	if is_pve_edition == pve:
+		return
+	is_pve_edition = pve
+	cfg = get_default_config()
+	_load_saved_stats()
+	stats_changed.emit()
 
 
 func get_default_config() -> Dictionary:
@@ -91,6 +109,10 @@ func get_default_config() -> Dictionary:
 			"quiz_bonus_sun": 75,
 			"quiz_bonus_brain": 75,
 			"auto_collect_sun": true,
+			"pve_max_waves": 20,
+			"pve_zombie_multy": 1,
+			"pve_first_wave_delay": 10.0,
+			"pve_enable_lawnmowers": true,
 		},
 		"plants": {
 			"1": {
@@ -191,6 +213,7 @@ func get_default_config() -> Dictionary:
 				"crystal_dmg": 35,
 				"unlock_questions": 1,
 				"start_unlocked": false,
+				"pve_enabled": true,
 				"desc": "低费基础僵尸，可快速投放替僵尸水晶挡下植物子弹"
 			},
 			"3": {
@@ -205,6 +228,7 @@ func get_default_config() -> Dictionary:
 				"crystal_dmg": 40,
 				"unlock_questions": 1,
 				"start_unlocked": false,
+				"pve_enabled": true,
 				"desc": "头顶塑料路障护甲，扎实耐打的中前期抗线主力"
 			},
 			"5": {
@@ -219,6 +243,7 @@ func get_default_config() -> Dictionary:
 				"crystal_dmg": 45,
 				"unlock_questions": 1,
 				"start_unlocked": false,
+				"pve_enabled": true,
 				"desc": "高耐久金属铁桶护甲，专门封堵植物强火力行护水晶"
 			},
 			"4": {
@@ -233,6 +258,7 @@ func get_default_config() -> Dictionary:
 				"crystal_dmg": 45,
 				"unlock_questions": 1,
 				"start_unlocked": false,
+				"pve_enabled": true,
 				"desc": "持杆高速冲刺，直接撑杆翻越遇到的第一株植物（克坚果）"
 			},
 			"16": {
@@ -247,6 +273,7 @@ func get_default_config() -> Dictionary:
 				"crystal_dmg": 260,
 				"unlock_questions": 1,
 				"start_unlocked": false,
+				"pve_enabled": true,
 				"desc": "怀抱八音盒快跑，弹开玩偶匣自爆摧毁周围3x3植物！"
 			},
 			"6": {
@@ -261,6 +288,7 @@ func get_default_config() -> Dictionary:
 				"crystal_dmg": 55,
 				"unlock_questions": 1,
 				"start_unlocked": false,
+				"pve_enabled": true,
 				"desc": "报纸被打碎后惊愕暴怒，移速与啃咬伤害大幅飙升！"
 			},
 			"24": {
@@ -275,6 +303,7 @@ func get_default_config() -> Dictionary:
 				"imp_hp": 270,
 				"unlock_questions": 1,
 				"start_unlocked": false,
+				"pve_enabled": true,
 				"desc": "终极巨无霸！一锤砸扁植物，半血向后排投掷小鬼僵尸"
 			}
 		}
@@ -331,16 +360,17 @@ func _merge_dict(target: Dictionary, patch: Dictionary) -> void:
 
 
 func _load_saved_stats() -> void:
-	if not FileAccess.file_exists(SAVE_STATS_PATH):
+	var sp := get_stats_save_path()
+	if not FileAccess.file_exists(sp):
 		return
-	var txt := FileAccess.get_file_as_string(SAVE_STATS_PATH)
+	var txt := FileAccess.get_file_as_string(sp)
 	var parsed = JSON.parse_string(txt)
 	if parsed is Dictionary:
 		_merge_dict(cfg, parsed)
 
 
 func save_stats() -> void:
-	var f := FileAccess.open(SAVE_STATS_PATH, FileAccess.WRITE)
+	var f := FileAccess.open(get_stats_save_path(), FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(cfg, "\t"))
 		f.close()
@@ -349,8 +379,9 @@ func save_stats() -> void:
 
 func reset_stats_to_default() -> void:
 	cfg = get_default_config()
-	if FileAccess.file_exists(SAVE_STATS_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_STATS_PATH))
+	var sp := get_stats_save_path()
+	if FileAccess.file_exists(sp):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(sp))
 	stats_changed.emit()
 
 
@@ -363,6 +394,39 @@ func reset_single_unit(category: String, unit_id: String) -> void:
 
 func apply_classroom_preset(preset_id: String) -> void:
 	var base := get_default_config()
+	if is_pve_edition:
+		match preset_id:
+			"standard":
+				cfg = base
+				cfg["global"]["pve_max_waves"] = 20
+				cfg["global"]["pve_zombie_multy"] = 1
+				cfg["global"]["pve_first_wave_delay"] = 10.0
+			"blitz":
+				cfg = base
+				cfg["global"]["pve_max_waves"] = 10
+				cfg["global"]["pve_zombie_multy"] = 1
+				cfg["global"]["pve_first_wave_delay"] = 6.0
+				cfg["global"]["initial_sun"] = 250
+				cfg["global"]["sun_regen_sec"] = 3.5
+				cfg["global"]["unlock_gift_res"] = 50
+				for pid in cfg["plants"].keys():
+					cfg["plants"][pid]["cooldown"] = snappedf(maxf(1.5, float(cfg["plants"][pid]["cooldown"]) * 0.7), 0.5)
+			"endurance":
+				cfg = base
+				cfg["global"]["pve_max_waves"] = 30
+				cfg["global"]["pve_zombie_multy"] = 2
+				cfg["global"]["pve_first_wave_delay"] = 10.0
+				cfg["global"]["initial_sun"] = 200
+				cfg["global"]["quiz_bonus_sun"] = 100
+			"all_unlocked":
+				cfg = base
+				cfg["global"]["pve_max_waves"] = 20
+				cfg["global"]["pve_zombie_multy"] = 1
+				for pid in cfg["plants"].keys():
+					cfg["plants"][pid]["start_unlocked"] = true
+		save_stats()
+		return
+
 	match preset_id:
 		"standard":
 			cfg = base
