@@ -8,7 +8,12 @@
 
 前往本仓库右侧 **[Releases 页面](../../releases)** 即可直接下载各版本免安装单文件 `.exe`（内嵌全部原版骨骼美术、字体与音效，双击即玩，100% 离线无需联网、全程纯鼠标操作）：
 
-- **`v1.2.0` — 最新版（同时提供 PVE 经典版 & PVP 双人对战版 `.exe`）**：
+- **`v1.3.0` — 最新版（全 5 大关 50 关完整冒险模式 · PVE 经典版 & PVP 双人对战版 `.exe`）**：
+  - **`PVZ-Classroom-PVE-v1.3.0-win64.exe`**（经典 PVE 全 50 关冒险版） & **`PVZ-Classroom-PVP-v1.3.0-win64.exe`**（双人同屏 PVP 对战版）
+  - **经典 5 大关 × 10 小关 = 全 50 关完整做完 (`1-1` ~ `5-10`)**：
+    - 第 1 大关 `1-1~1-10` 前院白天（5 行草坪）、第 2 大关 `2-1~2-10` 前院黑夜（墓碑夜战）、第 3 大关 `3-1~3-10` 后院泳池（6 行水陆 + 睡莲 + 6 台小推车/泳池清理车）、第 4 大关 `4-1~4-10` 黑夜浓雾（`4-10` 雷雨黑夜）、第 5 大关 `5-1~5-10` 斜面屋顶（前 4 列自带花盆 + 蹦极 + `5-10` 终极僵王博士 Boss 战）；
+  - **全 48 种经典植物自由选卡 + 全 20 种经典僵尸属性可调**：顶栏新增【冒险选关 (X/50)】大地图，支持任意跳关、持久化保存通关进度、内置 `48 选 7` 自由选卡器（含全部 8 张紫卡升级植物），以及向日葵/阳光菇/双子向日葵产阳自动入账；教师面板支持一键展开全部 48 种植物与 20 种僵尸实时调参，结算弹窗支持一键进入下一关。
+- **`v1.2.0` — 答题时游戏速度可调版**：
   - **`PVZ-Classroom-PVE-v1.2.0-win64.exe`**（经典 PVE 闯关版） & **`PVZ-Classroom-PVP-v1.2.0-win64.exe`**（双人同屏 PVP 对战版）
   - **新增「答题时游戏进行速度可调」**：顶栏一键循环切换 `原速(1x) / 0.75x / 0.5x / 0.25x / 暂停(0x)`，老师调试面板支持 `0.0 ~ 2.0` 精细调节并持久化保存；学生鼠标移入答题区或聚焦答题框时自动生效并弹出轻量状态条，移回草坪立即恢复常态倍速。
 - **`v1.1.0` — 经典 PVE 闯关版 (`PVZ-Classroom-PVE-v1.1.0-win64.exe`)**：
@@ -29,7 +34,7 @@
 - **【教师管理与调试面板】（点击右上角金色按钮一键进入，后台对局自动暂停）**：
   - **题库添加与修改**：支持单题快速录入、现有题库可视化逐条直接修改/保存/删除/发题、内置鼠标快捷符号键盘、一键切换 5 大学科题库（`全科综合 / 数学速算 / 语文古诗 / 自然科学 / 英语词汇`），以及导入导出 `.txt / .csv / .json`（自动兼容 UTF-8 与 Windows GBK）。
   - **模式与答题方式切换**：支持切换 **`智能混合模式`** 与 **`全题四选一秒点模式`**，内置 4 套课堂节奏一键预设。
-  - **植物 & 僵尸全数值微调**：7 种植物、7 种僵尸与全局经济/波次全参数均配有大号鼠标 `[-]` `[+]` 步进器、单兵重置与 JSON 配置备份。
+  - **植物 & 僵尸全数值微调**：PVE 版支持全部 48 种植物与 20 种经典僵尸（PVP 版为 7v7 精选阵容）与全局经济/波次全参数大号鼠标 `[-]` `[+]` 步进器、单兵重置与 JSON 配置备份。
 
 ### 2. 原版级丝滑鼠标放置手感（同时支持【点击放置】与【按住拖拽放置】）
 - **PVE 经典版**：点击（或按住拖拽）已解锁植物卡 → 点击草坪任意 1~9 列绿色格子立即种植；拿起【铲子】悬停植物高亮，点击即刻铲除；右键随时取消。
@@ -39,15 +44,16 @@
 
 ## 🛠️ 源码目录与二次打包说明
 
-- `scenes/pvp/MainGamePve.tscn` / `scenes/pvp/MainGamePvp.tscn` & `scripts/pvp/main_game_pvp.gd`：PVE 经典自然波次 & PVP 双水晶主控引擎
-- `scripts/pvp/pvp_external_ui.gd`：学生纯净主界面 + 教师全屏题库增删改查与数值调试工作台
-- `scripts/pvp/pvp_session.gd`：题库增删改查、分科预设、全四选一选项生成、编码识别与数值持久化
+- `scenes/pvp/MainGamePve.tscn` / `MainGamePveBack.tscn` / `MainGamePveRoof.tscn` / `MainGamePvp.tscn` & `scripts/pvp/main_game_pvp.gd`：PVE 全 50 关（前院/泳池浓雾/屋顶+僵王）& PVP 双水晶主控引擎
+- `scripts/pvp/pve_levels.gd`：全 5 大关 50 关冒险关卡配置 + 全 48 植物 & 20 僵尸元数据
+- `scripts/pvp/pvp_external_ui.gd`：学生纯净主界面 + 全 50 关选关/48选7选卡弹窗 + 教师全屏题库与数值调试工作台
+- `scripts/pvp/pvp_session.gd`：题库增删改查、分科预设、全四选一选项生成、通关进度与数值持久化
 
 使用 **Godot 4.7+** 打开 `project.godot` 即可直接运行，或命令行导出对应版本的单文件 Windows `.exe`：
 ```bash
-# 导出 PVE 经典版
-godot --headless --path . --export-release "Windows Desktop PVE" export/PVZ-Classroom-PVE-v1.2.0-win64.exe
+# 导出 PVE 经典版（全 50 关）
+godot --headless --path . --export-release "Windows Desktop PVE" export/PVZ-Classroom-PVE-v1.3.0-win64.exe
 
 # 导出 PVP 双人对战版
-godot --headless --path . --export-release "Windows Desktop" export/PVZ-Classroom-PVP-v1.2.0-win64.exe
+godot --headless --path . --export-release "Windows Desktop" export/PVZ-Classroom-PVP-v1.3.0-win64.exe
 ```

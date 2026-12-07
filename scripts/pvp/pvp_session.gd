@@ -6,10 +6,15 @@ signal bank_changed
 
 const SAVE_STATS_PATH := "user://pvp_custom_stats_v1.json"
 const SAVE_PVE_STATS_PATH := "user://pve_custom_stats_v1.json"
+const SAVE_PVE_PROGRESS_PATH := "user://pve_progress_v1.json"
 const SAVE_BANK_PATH := "user://pvp_question_bank_v1.json"
 
 ## 当前是否为独立 PVE 经典版（通过导出特性 pve_edition、命令行 --pve 或 MainGamePve 场景激活）
 var is_pve_edition: bool = false
+## PVE 冒险模式当前关卡 ID ("1-1" ~ "5-10")、已通关记录与自定义7卡阵容
+var current_level_id: String = "1-1"
+var cleared_levels: Dictionary = {}
+var custom_plant_deck: Array[int] = []
 
 ## 首期客户指定的 7 大经典植物（对应 CharacterRegistry.PlantType 枚举值）
 const PLANT_ORDER: Array[int] = [
@@ -76,6 +81,7 @@ func _ready() -> void:
 		is_pve_edition = OS.has_feature("pve_edition") or OS.get_cmdline_user_args().has("--pve")
 		cfg = get_default_config()
 		_load_saved_stats()
+	_load_pve_progress()
 	bank = get_default_question_bank()
 	_load_saved_bank()
 	reset_quiz_for_new_match()
@@ -91,10 +97,141 @@ func set_edition_mode(pve: bool) -> void:
 	is_pve_edition = pve
 	cfg = get_default_config()
 	_load_saved_stats()
+	if is_pve_edition:
+		_load_pve_progress()
 	stats_changed.emit()
 
 
+func _load_pve_progress() -> void:
+	if not FileAccess.file_exists(SAVE_PVE_PROGRESS_PATH):
+		return
+	var txt := FileAccess.get_file_as_string(SAVE_PVE_PROGRESS_PATH)
+	var parsed = JSON.parse_string(txt)
+	if parsed is Dictionary:
+		var cid := str(parsed.get("current_level_id", "1-1"))
+		if PveLevels.get_level_by_id(cid).get("id", "") == cid:
+			current_level_id = cid
+		var cl = parsed.get("cleared_levels", {})
+		if cl is Dictionary:
+			cleared_levels = cl.duplicate(true)
+
+
+func _save_pve_progress() -> void:
+	var f := FileAccess.open(SAVE_PVE_PROGRESS_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({
+			"current_level_id": current_level_id,
+			"cleared_levels": cleared_levels,
+		}, "\t"))
+		f.close()
+
+
+func get_current_level() -> Dictionary:
+	return PveLevels.get_level_by_id(current_level_id)
+
+
+func get_active_plant_deck() -> Array[int]:
+	if not is_pve_edition:
+		return PLANT_ORDER.duplicate()
+	if custom_plant_deck.size() == 7:
+		return custom_plant_deck.duplicate()
+	var lv := get_current_level()
+	var res: Array[int] = []
+	for pid in lv.get("plants", PLANT_ORDER):
+		res.append(int(pid))
+	return res
+
+
+func set_custom_plant_deck(deck: Array[int]) -> void:
+	custom_plant_deck.clear()
+	for pid in deck:
+		if not custom_plant_deck.has(int(pid)):
+			custom_plant_deck.append(int(pid))
+		if custom_plant_deck.size() >= 7:
+			break
+
+
+func clear_custom_plant_deck() -> void:
+	custom_plant_deck.clear()
+
+
+func select_pve_level(level_id: String, reset_custom_deck: bool = true) -> String:
+	var lv := PveLevels.get_level_by_id(level_id)
+	current_level_id = str(lv["id"])
+	if reset_custom_deck:
+		custom_plant_deck.clear()
+	_save_pve_progress()
+	return str(PveLevels.SCENE_PATHS.get(str(lv["scene"]), PveLevels.SCENE_PATHS["front"]))
+
+
+func mark_level_cleared(level_id: String) -> void:
+	cleared_levels[level_id] = true
+	_save_pve_progress()
+
+
+func is_level_cleared(level_id: String) -> bool:
+	return bool(cleared_levels.get(level_id, false))
+
+
+func get_cleared_count() -> int:
+	var cnt := 0
+	for k in cleared_levels.keys():
+		if bool(cleared_levels[k]):
+			cnt += 1
+	return cnt
+
+
 func get_default_config() -> Dictionary:
+	var plants_map := {}
+	var all_p_meta := PveLevels.get_all_plant_meta()
+	for pid in PveLevels.ALL_PLANT_ORDER:
+		var m: Dictionary = all_p_meta[pid]
+		var entry := m.duplicate(true)
+		entry["unlock_questions"] = 1
+		entry["start_unlocked"] = false
+		plants_map[str(pid)] = entry
+
+	# 保留 PVP/经典首发 7 种植物的精细默认参数
+	plants_map["1"]["name"] = "普通豌豆射手"
+	plants_map["1"]["short"] = "豌豆射手"
+	plants_map["1"]["cooldown"] = 5.5
+	plants_map["23"]["cooldown"] = 7.5
+	plants_map["6"]["name"] = "寒冰豌豆射手"
+	plants_map["6"]["cooldown"] = 6.5
+	plants_map["35"]["cooldown"] = 6.5
+	plants_map["18"]["cooldown"] = 18.0
+	plants_map["4"]["name"] = "普通坚果"
+	plants_map["4"]["short"] = "普通坚果"
+	plants_map["4"]["cooldown"] = 15.0
+	plants_map["40"]["cooldown"] = 9.0
+
+	var zombies_map := {}
+	var all_z_meta := PveLevels.get_all_zombie_meta()
+	for zid in PveLevels.ALL_ZOMBIE_ORDER:
+		var zm: Dictionary = all_z_meta[zid]
+		var zentry := zm.duplicate(true)
+		zentry["cost"] = 100
+		zentry["cooldown"] = 6.0
+		zentry["crystal_dmg"] = 45
+		zentry["unlock_questions"] = 1
+		zentry["start_unlocked"] = false
+		zentry["pve_enabled"] = true
+		zombies_map[str(zid)] = zentry
+
+	# 保留 PVP 首发 7 种僵尸的精细费用/冷却/水晶伤害默认值
+	var pvp_z_overrides := {
+		"1":  {"cost": 50,  "cooldown": 3.5,  "crystal_dmg": 35},
+		"3":  {"cost": 100, "cooldown": 5.5,  "crystal_dmg": 40},
+		"5":  {"cost": 175, "cooldown": 8.5,  "crystal_dmg": 45},
+		"4":  {"cost": 125, "cooldown": 8.0,  "crystal_dmg": 45},
+		"16": {"cost": 150, "cooldown": 11.0, "crystal_dmg": 260, "early_prob": 35},
+		"6":  {"cost": 125, "cooldown": 7.5,  "crystal_dmg": 55},
+		"24": {"cost": 325, "cooldown": 18.0, "crystal_dmg": 240, "imp_hp": 270},
+	}
+	for zk in pvp_z_overrides.keys():
+		for fk in pvp_z_overrides[zk].keys():
+			zombies_map[zk][fk] = pvp_z_overrides[zk][fk]
+
 	return {
 		"global": {
 			"plant_crystal_max_hp": 2000,
@@ -111,204 +248,13 @@ func get_default_config() -> Dictionary:
 			"quiz_bonus_brain": 75,
 			"quiz_time_scale": 0.5,
 			"auto_collect_sun": true,
-			"pve_max_waves": 20,
+			"pve_max_waves": 0,
 			"pve_zombie_multy": 1,
 			"pve_first_wave_delay": 10.0,
 			"pve_enable_lawnmowers": true,
 		},
-		"plants": {
-			"1": {
-				"name": "普通豌豆射手",
-				"short": "豌豆射手",
-				"cost": 100,
-				"cooldown": 5.5,
-				"hp": 300,
-				"damage": 20,
-				"attack_cd": 1.4,
-				"unlock_questions": 1,
-				"start_unlocked": false,
-				"desc": "常态向右发射豌豆；同行无僵尸阻挡时直击僵尸水晶"
-			},
-			"23": {
-				"name": "火炬树桩",
-				"short": "火炬树桩",
-				"cost": 175,
-				"cooldown": 7.5,
-				"hp": 350,
-				"fire_damage": 40,
-				"unlock_questions": 1,
-				"start_unlocked": false,
-				"desc": "穿过的普通豌豆点燃为高伤火球；冰豆融化为普通豌豆"
-			},
-			"6": {
-				"name": "寒冰豌豆射手",
-				"short": "寒冰射手",
-				"cost": 175,
-				"cooldown": 6.5,
-				"hp": 300,
-				"damage": 20,
-				"attack_cd": 1.4,
-				"unlock_questions": 1,
-				"start_unlocked": false,
-				"desc": "发射寒冰豌豆使僵尸冰冻减速；无阻挡时攻击僵尸水晶"
-			},
-			"35": {
-				"name": "玉米投手",
-				"short": "玉米投手",
-				"cost": 100,
-				"cooldown": 6.5,
-				"hp": 300,
-				"damage": 20,
-				"butter_damage": 40,
-				"butter_chance": 0.28,
-				"butter_stun_sec": 4.0,
-				"attack_cd": 2.8,
-				"unlock_questions": 1,
-				"start_unlocked": false,
-				"desc": "抛投玉米粒，概率投出黄油定身僵尸；空行砸僵尸水晶"
-			},
-			"18": {
-				"name": "窝瓜",
-				"short": "窝瓜",
-				"cost": 50,
-				"cooldown": 18.0,
-				"hp": 300,
-				"damage": 1800,
-				"unlock_questions": 1,
-				"start_unlocked": false,
-				"desc": "发现近身僵尸跃起泰山压顶，造成巨额秒杀级伤害"
-			},
-			"4": {
-				"name": "普通坚果",
-				"short": "普通坚果",
-				"cost": 50,
-				"cooldown": 15.0,
-				"hp": 4000,
-				"unlock_questions": 1,
-				"start_unlocked": false,
-				"desc": "超高血量前排防线，阻挡僵尸推进保护植物与水晶"
-			},
-			"40": {
-				"name": "西瓜投手",
-				"short": "西瓜投手",
-				"cost": 300,
-				"cooldown": 9.0,
-				"hp": 300,
-				"damage": 80,
-				"splash_damage": 40,
-				"attack_cd": 2.9,
-				"unlock_questions": 1,
-				"start_unlocked": false,
-				"desc": "抛投巨型西瓜造成高伤与跨行溅射；空行重创僵尸水晶"
-			}
-		},
-		"zombies": {
-			"1": {
-				"name": "普通僵尸",
-				"short": "普通",
-				"cost": 50,
-				"cooldown": 3.5,
-				"hp": 270,
-				"armor_hp": 0,
-				"speed_scale": 1.0,
-				"bite_dps": 100,
-				"crystal_dmg": 35,
-				"unlock_questions": 1,
-				"start_unlocked": false,
-				"pve_enabled": true,
-				"desc": "低费基础僵尸，可快速投放替僵尸水晶挡下植物子弹"
-			},
-			"3": {
-				"name": "路障僵尸",
-				"short": "路障",
-				"cost": 100,
-				"cooldown": 5.5,
-				"hp": 270,
-				"armor_hp": 370,
-				"speed_scale": 1.0,
-				"bite_dps": 100,
-				"crystal_dmg": 40,
-				"unlock_questions": 1,
-				"start_unlocked": false,
-				"pve_enabled": true,
-				"desc": "头顶塑料路障护甲，扎实耐打的中前期抗线主力"
-			},
-			"5": {
-				"name": "铁桶僵尸",
-				"short": "铁桶",
-				"cost": 175,
-				"cooldown": 8.5,
-				"hp": 270,
-				"armor_hp": 1100,
-				"speed_scale": 1.0,
-				"bite_dps": 100,
-				"crystal_dmg": 45,
-				"unlock_questions": 1,
-				"start_unlocked": false,
-				"pve_enabled": true,
-				"desc": "高耐久金属铁桶护甲，专门封堵植物强火力行护水晶"
-			},
-			"4": {
-				"name": "撑杆跳僵尸",
-				"short": "撑杆跳",
-				"cost": 125,
-				"cooldown": 8.0,
-				"hp": 500,
-				"armor_hp": 0,
-				"speed_scale": 1.0,
-				"bite_dps": 100,
-				"crystal_dmg": 45,
-				"unlock_questions": 1,
-				"start_unlocked": false,
-				"pve_enabled": true,
-				"desc": "持杆高速冲刺，直接撑杆翻越遇到的第一株植物（克坚果）"
-			},
-			"16": {
-				"name": "小丑僵尸",
-				"short": "小丑",
-				"cost": 150,
-				"cooldown": 11.0,
-				"hp": 500,
-				"armor_hp": 0,
-				"speed_scale": 1.0,
-				"early_prob": 35,
-				"crystal_dmg": 260,
-				"unlock_questions": 1,
-				"start_unlocked": false,
-				"pve_enabled": true,
-				"desc": "怀抱八音盒快跑，弹开玩偶匣自爆摧毁周围3x3植物！"
-			},
-			"6": {
-				"name": "报纸僵尸",
-				"short": "报纸",
-				"cost": 125,
-				"cooldown": 7.5,
-				"hp": 270,
-				"armor_hp": 150,
-				"speed_scale": 1.0,
-				"bite_dps": 100,
-				"crystal_dmg": 55,
-				"unlock_questions": 1,
-				"start_unlocked": false,
-				"pve_enabled": true,
-				"desc": "报纸被打碎后惊愕暴怒，移速与啃咬伤害大幅飙升！"
-			},
-			"24": {
-				"name": "巨人僵尸",
-				"short": "巨人",
-				"cost": 325,
-				"cooldown": 18.0,
-				"hp": 3000,
-				"armor_hp": 0,
-				"speed_scale": 1.0,
-				"crystal_dmg": 240,
-				"imp_hp": 270,
-				"unlock_questions": 1,
-				"start_unlocked": false,
-				"pve_enabled": true,
-				"desc": "终极巨无霸！一锤砸扁植物，半血向后排投掷小鬼僵尸"
-			}
-		}
+		"plants": plants_map,
+		"zombies": zombies_map,
 	}
 
 
@@ -433,7 +379,7 @@ func apply_classroom_preset(preset_id: String) -> void:
 		match preset_id:
 			"standard":
 				cfg = base
-				cfg["global"]["pve_max_waves"] = 20
+				cfg["global"]["pve_max_waves"] = 0
 				cfg["global"]["pve_zombie_multy"] = 1
 				cfg["global"]["pve_first_wave_delay"] = 10.0
 			"blitz":
@@ -455,7 +401,7 @@ func apply_classroom_preset(preset_id: String) -> void:
 				cfg["global"]["quiz_bonus_sun"] = 100
 			"all_unlocked":
 				cfg = base
-				cfg["global"]["pve_max_waves"] = 20
+				cfg["global"]["pve_max_waves"] = 0
 				cfg["global"]["pve_zombie_multy"] = 1
 				for pid in cfg["plants"].keys():
 					cfg["plants"][pid]["start_unlocked"] = true

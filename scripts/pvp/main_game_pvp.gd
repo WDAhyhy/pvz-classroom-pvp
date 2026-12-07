@@ -82,7 +82,18 @@ var current_speed_scale: float = 1.0
 var is_quiz_answering_active: bool = false
 var is_quiz_auto_paused: bool = false
 
+## 当前关卡配置与本局实际携带的 7 张植物卡组（PVE 支持 1-1~5-10 与 48 种植物自由选卡）
+var current_level: Dictionary = {}
+var active_plant_deck: Array[int] = []
+var _pending_scene_redirect: bool = false
+
 var external_ui: CanvasLayer
+
+
+func get_row_count() -> int:
+	if is_instance_valid(plant_cell_manager) and not plant_cell_manager.all_plant_cells.is_empty():
+		return plant_cell_manager.all_plant_cells.size()
+	return 5
 
 
 func get_plant_max_col() -> int:
@@ -93,9 +104,20 @@ func get_arena_rect() -> Rect2:
 	return ARENA_PVE_RECT if is_pve_mode else ARENA_UI_RECT
 
 
+func _detect_scene_kind() -> String:
+	var sp := scene_file_path
+	if sp.contains("Back"):
+		return "back"
+	if sp.contains("Roof"):
+		return "roof"
+	return "front"
+
+
 func _build_pve_zombie_refresh_types() -> Array[CharacterRegistry.ZombieType]:
 	var arr: Array[CharacterRegistry.ZombieType] = []
-	for zid in PvpSession.ZOMBIE_ORDER:
+	var lv_zombies: Array = current_level.get("zombies", PvpSession.ZOMBIE_ORDER)
+	for zid_raw in lv_zombies:
+		var zid := int(zid_raw)
 		var u: Dictionary = PvpSession.cfg["zombies"].get(str(zid), {})
 		if bool(u.get("pve_enabled", true)):
 			arr.append(zid as CharacterRegistry.ZombieType)
@@ -111,26 +133,77 @@ func _enter_tree() -> void:
 
 	var g_cfg: Dictionary = PvpSession.cfg["global"]
 	var ld := ResourceLevelData.new()
-	ld.game_sences = MainSceneRegistry.MainScenes.MainGameFront
-	ld.game_BG = ConstLevelData.GameBg.FrontDay
-	ld.game_BGM = ConstLevelData.GameBGM.FrontDay
-	ld.is_day = true
 	ld.is_day_sun = false
 	ld.look_show_zombie = false
 	ld.can_choosed_card = false
 	ld.is_shovel = false
 
 	if is_pve_mode:
-		DisplayServer.window_set_title("植物大战僵尸：课堂答题PVE经典版")
+		current_level = PvpSession.get_current_level()
+		var expected_scene := str(current_level.get("scene", "front"))
+		var actual_scene := _detect_scene_kind()
+		_pending_scene_redirect = (expected_scene != actual_scene and get_tree().current_scene == self)
+
+		# 若当前加载的场景地形与存档关卡一致，按本关配置；否则按本场景安全兜底后在 _ready 瞬切目标场景
+		var eff_lv: Dictionary = current_level
+		if expected_scene != actual_scene:
+			if actual_scene == "back":
+				eff_lv = PveLevels.get_level_by_id("3-1")
+			elif actual_scene == "roof":
+				eff_lv = PveLevels.get_level_by_id("5-1")
+			else:
+				eff_lv = PveLevels.get_level_by_id("1-1")
+			if not _pending_scene_redirect:
+				current_level = eff_lv
+
+		DisplayServer.window_set_title("植物大战僵尸：课堂答题PVE经典版 · %s %s" % [eff_lv["id"], eff_lv["title"]])
+		match actual_scene:
+			"back":
+				ld.game_sences = MainSceneRegistry.MainScenes.MainGameBack
+			"roof":
+				ld.game_sences = MainSceneRegistry.MainScenes.MainGameRoof
+			_:
+				ld.game_sences = MainSceneRegistry.MainScenes.MainGameFront
+
+		ld.game_BG = eff_lv["bg"]
+		ld.game_BGM = eff_lv["bgm"]
+		ld.is_day = bool(eff_lv["is_day"])
+		ld.is_fog = bool(eff_lv["is_fog"])
+		ld.is_rain = bool(eff_lv["is_rain"])
+		ld.is_have_tombston = int(eff_lv["tombstones"]) > 0
+		ld.init_tombstone_num = int(eff_lv["tombstones"])
+		ld.is_bungi = bool(eff_lv["is_bungi"])
 		ld.is_lawn_mover = bool(g_cfg.get("pve_enable_lawnmowers", true))
 		ld.is_zombie_can_home = true
-		ld.monster_mode = ConstLevelData.E_MonsterMode.Norm
 		ld.game_round = 1
-		var raw_waves := int(g_cfg.get("pve_max_waves", 20))
-		pve_max_waves = maxi(10, int(roundi(float(raw_waves) / 10.0)) * 10)
-		ld.max_wave = pve_max_waves
-		ld.zombie_multy = maxi(1, int(g_cfg.get("pve_zombie_multy", 1)))
-		ld.zombie_refresh_types = _build_pve_zombie_refresh_types()
+
+		var pre_pots := int(eff_lv.get("pre_pots", 0))
+		if pre_pots > 0:
+			var pre_list: Array[PrePlantResource] = []
+			for col_idx in range(1, pre_pots + 1):
+				var pp := PrePlantResource.new()
+				pp.plant_type = CharacterRegistry.PlantType.P034FlowerPot
+				pp.plant_cell_pos = Vector2i(0, col_idx)
+				pre_list.append(pp)
+			ld.all_pre_plant_data = pre_list
+
+		if bool(eff_lv.get("is_boss", false)):
+			ld.monster_mode = ConstLevelData.E_MonsterMode.Null
+			ld.boss_type = CharacterRegistry.ZombieBossType.ZB001Doctor
+			ld.win_on_boss_death = true
+			ld.boss_spawn_wave = 0
+			pve_max_waves = 10
+			ld.max_wave = 10
+		else:
+			ld.monster_mode = ConstLevelData.E_MonsterMode.Norm
+			var override_waves := int(g_cfg.get("pve_max_waves", 0))
+			var base_waves := int(eff_lv.get("waves", 20))
+			var chosen_waves := override_waves if override_waves >= 10 else base_waves
+			pve_max_waves = maxi(10, int(roundi(float(chosen_waves) / 10.0)) * 10)
+			ld.max_wave = pve_max_waves
+			ld.zombie_multy = maxi(1, int(g_cfg.get("pve_zombie_multy", 1)) * int(eff_lv.get("zombie_multy", 1)))
+			ld.zombie_refresh_types = _build_pve_zombie_refresh_types()
+
 		ld.is_bowling_stripe = false
 		ld.plant_cell_col_j = 8
 		ld.plant_cell_can_use["left_can_plant"] = true
@@ -138,6 +211,10 @@ func _enter_tree() -> void:
 		ld.plant_cell_can_use["left_can_zombie"] = false
 		ld.plant_cell_can_use["right_can_zombie"] = false
 	else:
+		ld.game_sences = MainSceneRegistry.MainScenes.MainGameFront
+		ld.game_BG = ConstLevelData.GameBg.FrontDay
+		ld.game_BGM = ConstLevelData.GameBGM.FrontDay
+		ld.is_day = true
 		ld.is_lawn_mover = false
 		ld.is_zombie_can_home = false
 		ld.monster_mode = ConstLevelData.E_MonsterMode.Null
@@ -154,6 +231,9 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
+	if _pending_scene_redirect:
+		call_deferred("load_pve_level", PvpSession.current_level_id, false)
+		return
 	super._ready()
 	_setup_pvp_arena()
 
@@ -169,8 +249,21 @@ func main_game_start() -> void:
 		pve_wave_started = false
 		pve_is_end_wave = false
 		pve_zombies_killed = 0
-		pve_first_wave_countdown = maxf(2.0, float(PvpSession.cfg["global"].get("pve_first_wave_delay", 10.0)))
-		pve_status_text = "准备布阵（%.0fs后首波僵尸进场）" % ceilf(pve_first_wave_countdown)
+		if game_para.is_fog and is_instance_valid(background_manager) and is_instance_valid(background_manager.fog):
+			background_manager.fog.start_round()
+		if game_para.init_tombstone_num > 0:
+			plant_cell_manager.create_tombstone(game_para.init_tombstone_num)
+		if game_para.has_boss() and game_para.boss_spawn_wave == 0:
+			pve_wave_started = true
+			pve_status_text = "终极决战：击败僵王博士！"
+			var boss := zombie_manager.create_boss()
+			if is_instance_valid(boss) and is_instance_valid(boss.hp_component):
+				boss.hp_component.signal_hp_loss.connect(func(_hp, _d = true): pvp_state_changed.emit())
+			SoundManager.play_other_SFX("awooga")
+			_spawn_floating_world_text(Vector2(380, 120), "★ 终极 BOSS：僵王博士降临屋顶！", Color(1.0, 0.45, 0.35), 24)
+		else:
+			pve_first_wave_countdown = maxf(2.0, float(PvpSession.cfg["global"].get("pve_first_wave_delay", 10.0)))
+			pve_status_text = "准备布阵（%.0fs后首波僵尸进场）" % ceilf(pve_first_wave_countdown)
 		pvp_state_changed.emit()
 	else:
 		if is_instance_valid(zombie_manager) and is_instance_valid(zombie_manager.check_zombie_end_wave_timer):
@@ -205,31 +298,41 @@ func _setup_pvp_arena() -> void:
 		camera_2d.zoom = CAMERA_PVP_ZOOM
 		camera_2d.position = CAMERA_PVP_POS
 
-	# 2. 初始化经济、水晶与 Mode A 卡牌锁定状态
+	# 2. 初始化经济、水晶与 Mode A 卡牌锁定状态（使用当前关卡/自选的 7 张植物卡组）
 	var g_cfg: Dictionary = PvpSession.cfg["global"]
 	sun_amount = int(g_cfg.get("initial_sun", 150))
+	if is_pve_mode and bool(current_level.get("is_boss", false)):
+		sun_amount = maxi(sun_amount, 300)
 	brain_amount = int(g_cfg.get("initial_brain", 150))
 	plant_crystal_max_hp = maxi(1, int(g_cfg.get("plant_crystal_max_hp", 2000)))
 	plant_crystal_hp = plant_crystal_max_hp
 	zombie_crystal_max_hp = maxi(1, int(g_cfg.get("zombie_crystal_max_hp", 2000)))
 	zombie_crystal_hp = zombie_crystal_max_hp
 
-	for pid in PvpSession.PLANT_ORDER:
-		var u: Dictionary = PvpSession.cfg["plants"][str(pid)]
+	active_plant_deck = PvpSession.get_active_plant_deck()
+	plant_cards_state.clear()
+	for pid in active_plant_deck:
+		var u: Dictionary = PvpSession.cfg["plants"].get(str(pid), {})
 		var su: bool = bool(u.get("start_unlocked", false))
 		plant_cards_state[pid] = {
 			"unlocked": su,
 			"progress": int(u.get("unlock_questions", 1)) if su else 0,
 			"cd": 0.0,
 		}
+	zombie_cards_state.clear()
 	for zid in PvpSession.ZOMBIE_ORDER:
-		var u: Dictionary = PvpSession.cfg["zombies"][str(zid)]
+		var u: Dictionary = PvpSession.cfg["zombies"].get(str(zid), {})
 		var su: bool = bool(u.get("start_unlocked", false))
 		zombie_cards_state[zid] = {
 			"unlocked": su,
 			"progress": int(u.get("unlock_questions", 1)) if su else 0,
 			"cd": 0.0,
 		}
+
+	# 订阅向日葵/阳光菇/双子向日葵产出的世界阳光，并默认开启顺滑自动拾取
+	EventBus.subscribe("add_sun_value", _on_world_sun_collected)
+	if is_instance_valid(Global.config_service):
+		Global.config_service.auto_collect_sun = bool(g_cfg.get("auto_collect_sun", true))
 
 	unlock_target["plant"] = _first_locked_card("plant")
 	unlock_target["zombie"] = _first_locked_card("zombie")
@@ -276,6 +379,52 @@ func _setup_pvp_arena() -> void:
 	# 默认静音开场 BGM（右上角按钮可随时开启原版草坪配乐）
 	SoundManager.bgm_play.stop()
 	pvp_state_changed.emit()
+
+
+func _on_world_sun_collected(val: int) -> void:
+	if is_pvp_over:
+		return
+	sun_amount += int(val)
+	pvp_state_changed.emit()
+
+
+func get_pve_boss_hp_info() -> Dictionary:
+	if not is_pve_mode or not is_instance_valid(zombie_manager):
+		return {"active": false, "hp": 0, "max_hp": 1}
+	var bosses := zombie_manager.get_living_bosses()
+	if bosses.is_empty():
+		return {"active": bool(current_level.get("is_boss", false)), "hp": 0, "max_hp": 1}
+	var b: ZB000Base = bosses[0]
+	if is_instance_valid(b) and is_instance_valid(b.hp_component):
+		return {"active": true, "hp": maxi(0, b.hp_component.curr_hp), "max_hp": maxi(1, b.hp_component.max_hp)}
+	return {"active": true, "hp": 0, "max_hp": 1}
+
+
+func complete_boss_victory(_glo_pos: Vector2) -> void:
+	if not is_pve_mode or is_pvp_over:
+		return
+	if is_instance_valid(zombie_manager) and is_instance_valid(zombie_manager.zombie_wave_manager):
+		zombie_manager.zombie_wave_manager.stop_wave_refresh()
+	if is_instance_valid(ui_remind_word):
+		ui_remind_word.visible = false
+	_finish_pvp_match("plant")
+
+
+func load_pve_level(level_id: String, reset_custom_deck: bool = true) -> void:
+	is_pvp_paused = false
+	is_quiz_answering_active = false
+	is_quiz_auto_paused = false
+	if is_instance_valid(zombie_manager) and is_instance_valid(zombie_manager.zombie_wave_manager):
+		zombie_manager.zombie_wave_manager.stop_wave_refresh()
+	TreePauseManager.end_tree_pause_clear_all_pause_factors()
+	get_tree().paused = false
+	current_speed_scale = 1.0
+	Global.time_scale = 1.0
+	Engine.time_scale = 1.0
+	EventBus.clear_subscriptions()
+	PvpSession.reset_quiz_for_new_match()
+	var target_scene := PvpSession.select_pve_level(level_id, reset_custom_deck)
+	get_tree().change_scene_to_file(target_scene)
 
 
 func _setup_pve_wave_hooks() -> void:
@@ -501,15 +650,15 @@ func _draw_zone_overlay() -> void:
 		for seg_y in range(86, 574, 18):
 			zone_overlay.draw_line(Vector2(445, seg_y), Vector2(445, minf(seg_y + 10, 576)), Color(1.0, 0.92, 0.55, 0.36), 2.0)
 
-	# 3. 选中植物卡或铲子时：显示可种植格子网格、当前格高亮与虚影引导
+	# 3. 选中植物卡或铲子时：显示可种植格子网格、当前格高亮与虚影引导（自适应 5 行前院/屋顶 & 6 行泳池/浓雾）
 	if selected_plant_id != -1 or is_shovel_selected:
+		var num_rows := get_row_count()
 		var base_tint := Color(0.95, 0.30, 0.30, 0.10) if is_shovel_selected else Color(0.25, 0.92, 0.45, 0.09)
-		var zone_w := (9 * 81 - 2) if is_pve_mode else (5 * 80 - 2)
-		zone_overlay.draw_rect(Rect2(45, 82, zone_w, 5 * 99), base_tint, true)
 		var grid_border := Color(1.0, 0.48, 0.48, 0.24) if is_shovel_selected else Color(0.42, 0.98, 0.58, 0.26)
-		for gr in range(5):
+		for gr in range(num_rows):
 			for gc in range(max_col + 1):
 				var gcell: PlantCell = plant_cell_manager.all_plant_cells[gr][gc]
+				zone_overlay.draw_rect(Rect2(gcell.global_position, gcell.size), base_tint, true)
 				zone_overlay.draw_rect(Rect2(gcell.global_position, gcell.size), grid_border, false, 1.0)
 
 		if is_instance_valid(hovered_cell) and hovered_grid_rc.x >= 0:
@@ -525,7 +674,7 @@ func _draw_zone_overlay() -> void:
 				zone_overlay.draw_rect(Rect2(hovered_cell.global_position, hovered_cell.size), fill_c, true)
 				zone_overlay.draw_rect(Rect2(hovered_cell.global_position, hovered_cell.size), border_c, false, 3.0)
 				if not ok_to_use and not is_shovel_selected:
-					zone_overlay.draw_string(FONT_PVZ, hovered_cell.global_position + Vector2(10, hovered_cell.size.y - 8), "已有植物", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.55, 0.55))
+					zone_overlay.draw_string(FONT_PVZ, hovered_cell.global_position + Vector2(10, hovered_cell.size.y - 8), "不可种植", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.55, 0.55))
 			else:
 				zone_overlay.draw_rect(Rect2(hovered_cell.global_position, hovered_cell.size), Color(0.98, 0.28, 0.28, 0.20), true)
 				zone_overlay.draw_rect(Rect2(hovered_cell.global_position, hovered_cell.size), Color(1.0, 0.40, 0.40, 0.88), false, 2.5)
@@ -606,22 +755,28 @@ func _resolve_row_at_world(wp: Vector2) -> int:
 
 
 func _resolve_grid_rc_at_world(wp: Vector2) -> Vector2i:
-	var r := _resolve_row_at_world(wp)
-	if r < 0 or wp.x < 35.0 or wp.x > 774.0:
-		return Vector2i(-1, -1)
-	var row_arr: Array = plant_cell_manager.all_plant_cells[r]
-	var best_c := -1
-	var best_dist := 44.0
-	for c in range(row_arr.size()):
-		var cell: PlantCell = row_arr[c]
-		var cx := cell.global_position.x + cell.size.x * 0.5
-		var d := absf(wp.x - cx)
-		if d <= best_dist:
-			best_dist = d
-			best_c = c
-	if best_c < 0:
-		return Vector2i(-1, -1)
-	return Vector2i(r, best_c)
+	# 优先精确命中每个格子真实矩形（完美适配 5行前院 / 6行泳池浓雾 / 5行斜面屋顶）
+	var rows := plant_cell_manager.all_plant_cells
+	for r in range(rows.size()):
+		var row_arr: Array = rows[r]
+		for c in range(row_arr.size()):
+			var cell: PlantCell = row_arr[c]
+			if Rect2(cell.global_position, cell.size).has_point(wp):
+				return Vector2i(r, c)
+	# 容错：格子之间 1~3px 缝隙就近吸附最近格心
+	var best_rc := Vector2i(-1, -1)
+	var best_d2 := 2600.0
+	for r in range(rows.size()):
+		var row_arr: Array = rows[r]
+		for c in range(row_arr.size()):
+			var cell: PlantCell = row_arr[c]
+			var center := cell.global_position + cell.size * 0.5
+			if absf(wp.x - center.x) <= cell.size.x * 0.58 and absf(wp.y - center.y) <= cell.size.y * 0.58:
+				var d2 := wp.distance_squared_to(center)
+				if d2 < best_d2:
+					best_d2 = d2
+					best_rc = Vector2i(r, c)
+	return best_rc
 
 
 func _set_shovel_highlight(candidate: Variant) -> void:
@@ -760,10 +915,10 @@ func _process(delta: float) -> void:
 
 
 func _first_locked_card(side: String) -> int:
-	var order: Array[int] = PvpSession.PLANT_ORDER if side == "plant" else PvpSession.ZOMBIE_ORDER
+	var order: Array[int] = active_plant_deck if side == "plant" else PvpSession.ZOMBIE_ORDER
 	var map: Dictionary = plant_cards_state if side == "plant" else zombie_cards_state
 	for cid in order:
-		if not map[cid]["unlocked"]:
+		if map.has(cid) and not map[cid]["unlocked"]:
 			return cid
 	return -1
 
@@ -1022,11 +1177,11 @@ func _handle_arena_left_click_at_world(wp: Vector2) -> bool:
 		return false
 
 	# 4) 空手点击草坪时给出温和引导提示
-	if wp.y >= 80.0 and wp.y <= 580.0 and wp.x >= 40.0 and wp.x <= 770.0:
+	if wp.y >= 70.0 and wp.y <= 595.0 and wp.x >= 40.0 and wp.x <= 776.0:
 		if is_pve_mode or wp.x <= 445.0:
 			var any_p_unlocked := false
-			for pid in PvpSession.PLANT_ORDER:
-				if plant_cards_state[pid]["unlocked"]:
+			for pid in active_plant_deck:
+				if plant_cards_state.get(pid, {}).get("unlocked", false):
 					any_p_unlocked = true
 					break
 			if not any_p_unlocked:
@@ -1064,7 +1219,7 @@ func _try_shovel_cell(cell: PlantCell) -> bool:
 func try_place_plant_at(row: int, col: int) -> bool:
 	if is_pvp_over or is_pvp_paused or selected_plant_id == -1:
 		return false
-	if row < 0 or row >= 5 or col < 0 or col > get_plant_max_col():
+	if row < 0 or row >= get_row_count() or col < 0 or col > get_plant_max_col():
 		SoundManager.play_other_SFX("buzzer")
 		return false
 
@@ -1213,10 +1368,11 @@ func _apply_custom_stats_to_zombie(z: Zombie000Base, zid: int) -> void:
 	hpc.curr_hp = new_hp
 
 	var ar := maxi(0, int(u.get("armor_hp", 0)))
-	if zid in [3, 5]:
+	var ar_slot := int(u.get("armor_slot", 0))
+	if ar_slot == 1 or zid in [3, 5, 8, 17]:
 		hpc.max_hp_armor1 = ar
 		hpc.curr_hp_armor1 = ar
-	elif zid == 6:
+	elif ar_slot == 2 or zid in [6, 7, 22]:
 		hpc.max_hp_armor2 = ar
 		hpc.curr_hp_armor2 = ar
 
@@ -1269,10 +1425,10 @@ func _apply_custom_stats_to_zombie(z: Zombie000Base, zid: int) -> void:
 func _on_live_stats_changed() -> void:
 	var g_cfg: Dictionary = PvpSession.cfg["global"]
 	if is_pve_mode:
-		if is_instance_valid(zombie_manager) and is_instance_valid(zombie_manager.zombie_wave_manager):
+		if not bool(current_level.get("is_boss", false)) and is_instance_valid(zombie_manager) and is_instance_valid(zombie_manager.zombie_wave_manager):
 			var wcm := zombie_manager.zombie_wave_manager.zombie_wave_create_manager
 			if is_instance_valid(wcm):
-				wcm.zombie_multy = maxi(1, int(g_cfg.get("pve_zombie_multy", 1)))
+				wcm.zombie_multy = maxi(1, int(g_cfg.get("pve_zombie_multy", 1)) * int(current_level.get("zombie_multy", 1)))
 				var new_types := _build_pve_zombie_refresh_types()
 				zombie_manager.zombie_refresh_types = new_types
 				wcm.update_zombie_refresh_types()
@@ -1292,11 +1448,11 @@ func _on_live_stats_changed() -> void:
 			zombie_crystal_hp = zombie_crystal.hp_component.curr_hp
 
 	# 同步开局已解锁勾选项
-	for pid in PvpSession.PLANT_ORDER:
-		if bool(PvpSession.cfg["plants"][str(pid)].get("start_unlocked", false)):
+	for pid in active_plant_deck:
+		if plant_cards_state.has(pid) and bool(PvpSession.cfg["plants"].get(str(pid), {}).get("start_unlocked", false)):
 			plant_cards_state[pid]["unlocked"] = true
 	for zid in PvpSession.ZOMBIE_ORDER:
-		if bool(PvpSession.cfg["zombies"][str(zid)].get("start_unlocked", false)):
+		if zombie_cards_state.has(zid) and bool(PvpSession.cfg["zombies"].get(str(zid), {}).get("start_unlocked", false)):
 			zombie_cards_state[zid]["unlocked"] = true
 	if unlock_target["plant"] == -1 or plant_cards_state.get(unlock_target["plant"], {}).get("unlocked", false):
 		unlock_target["plant"] = _first_locked_card("plant")
@@ -1342,6 +1498,8 @@ func _finish_pvp_match(winner: String) -> void:
 		return
 	is_pvp_over = true
 	pvp_winner = winner
+	if is_pve_mode and winner == "plant" and not current_level.is_empty():
+		PvpSession.mark_level_cleared(str(current_level["id"]))
 	is_quiz_answering_active = false
 	is_quiz_auto_paused = false
 	_apply_effective_game_speed()
