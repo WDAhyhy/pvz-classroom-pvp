@@ -79,6 +79,8 @@ var is_pvp_paused: bool = false
 var is_pvp_over: bool = false
 var pvp_winner: String = ""
 var current_speed_scale: float = 1.0
+var is_quiz_answering_active: bool = false
+var is_quiz_auto_paused: bool = false
 
 var external_ui: CanvasLayer
 
@@ -825,6 +827,8 @@ func on_player_quiz_correct(side: String) -> Dictionary:
 func click_pvp_card(side: String, card_id: int) -> void:
 	if is_pvp_over or is_pvp_paused:
 		return
+	if is_quiz_answering_active:
+		set_quiz_answering_active(false)
 	var map: Dictionary = plant_cards_state if side == "plant" else zombie_cards_state
 	if not map.has(card_id):
 		return
@@ -900,6 +904,8 @@ func try_drop_active_hand_at_mouse() -> void:
 func toggle_pvp_shovel() -> void:
 	if is_pvp_over or is_pvp_paused:
 		return
+	if is_quiz_answering_active:
+		set_quiz_answering_active(false)
 	is_shovel_selected = not is_shovel_selected
 	selected_plant_id = -1
 	selected_zombie_id = -1
@@ -1297,6 +1303,7 @@ func _on_live_stats_changed() -> void:
 	if unlock_target["zombie"] == -1 or zombie_cards_state.get(unlock_target["zombie"], {}).get("unlocked", false):
 		unlock_target["zombie"] = _first_locked_card("zombie")
 
+	_apply_effective_game_speed()
 	pvp_state_changed.emit()
 
 
@@ -1335,6 +1342,9 @@ func _finish_pvp_match(winner: String) -> void:
 		return
 	is_pvp_over = true
 	pvp_winner = winner
+	is_quiz_answering_active = false
+	is_quiz_auto_paused = false
+	_apply_effective_game_speed()
 	_clear_cursor_preview()
 	main_game_progress = E_MainGameProgress.GAME_OVER
 	if winner == "plant":
@@ -1345,11 +1355,50 @@ func _finish_pvp_match(winner: String) -> void:
 	pvp_match_ended.emit(winner)
 
 
+func get_quiz_time_scale_setting() -> float:
+	return clampf(float(PvpSession.cfg["global"].get("quiz_time_scale", 0.5)), 0.0, 2.0)
+
+
+func get_effective_game_speed() -> float:
+	if is_pvp_paused or is_quiz_auto_paused:
+		return 0.0
+	if is_quiz_answering_active and not is_pvp_over:
+		return current_speed_scale * get_quiz_time_scale_setting()
+	return current_speed_scale
+
+
+func set_quiz_answering_active(active: bool) -> void:
+	var next_active := active and not is_pvp_paused and not is_pvp_over
+	if is_quiz_answering_active == next_active:
+		return
+	is_quiz_answering_active = next_active
+	_apply_effective_game_speed()
+	pvp_state_changed.emit()
+
+
+func _apply_effective_game_speed() -> void:
+	var q_scale := get_quiz_time_scale_setting()
+	var want_quiz := is_quiz_answering_active and not is_pvp_paused and not is_pvp_over
+	if want_quiz and q_scale <= 0.001:
+		is_quiz_auto_paused = true
+		get_tree().paused = true
+		Global.time_scale = current_speed_scale
+		Engine.time_scale = current_speed_scale
+	else:
+		is_quiz_auto_paused = false
+		get_tree().paused = is_pvp_paused
+		var eff := current_speed_scale * (q_scale if want_quiz else 1.0)
+		Global.time_scale = eff
+		Engine.time_scale = eff
+
+
 func set_pvp_paused(paused: bool) -> bool:
 	if is_pvp_over:
 		return is_pvp_paused
 	is_pvp_paused = paused
-	get_tree().paused = is_pvp_paused
+	if is_pvp_paused:
+		is_quiz_answering_active = false
+	_apply_effective_game_speed()
 	return is_pvp_paused
 
 
@@ -1381,13 +1430,14 @@ func cycle_game_speed() -> float:
 		current_speed_scale = 1.5
 	else:
 		current_speed_scale = 1.0
-	Global.time_scale = current_speed_scale
-	Engine.time_scale = current_speed_scale
+	_apply_effective_game_speed()
 	return current_speed_scale
 
 
 func restart_pvp_match() -> void:
 	is_pvp_paused = false
+	is_quiz_answering_active = false
+	is_quiz_auto_paused = false
 	if is_instance_valid(zombie_manager) and is_instance_valid(zombie_manager.zombie_wave_manager):
 		zombie_manager.zombie_wave_manager.stop_wave_refresh()
 	TreePauseManager.end_tree_pause_clear_all_pause_factors()
@@ -1438,8 +1488,10 @@ func _spawn_floating_world_text(world_pos: Vector2, txt: String, col: Color, fsi
 	lbl.label_settings = ls
 	lbl.position = world_pos - Vector2(60, 12)
 	lbl.z_index = 4050
+	lbl.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(lbl)
-	var tw := create_tween()
+	var tw := lbl.create_tween()
+	tw.set_ignore_time_scale(true)
 	tw.set_parallel(true)
 	tw.tween_property(lbl, "position:y", lbl.position.y - 38.0, 0.95)
 	tw.tween_property(lbl, "modulate:a", 0.0, 0.95).set_delay(0.25)

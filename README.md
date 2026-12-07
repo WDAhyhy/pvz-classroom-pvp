@@ -8,6 +8,9 @@
 
 前往本仓库右侧 **[Releases 页面](../../releases)** 即可直接下载各版本免安装单文件 `.exe`（内嵌全部原版骨骼美术、字体与音效，双击即玩，100% 离线无需联网、全程纯鼠标操作）：
 
+- **`v1.2.0` — 最新版（同时提供 PVE 经典版 & PVP 双人对战版 `.exe`）**：
+  - **`PVZ-Classroom-PVE-v1.2.0-win64.exe`**（经典 PVE 闯关版） & **`PVZ-Classroom-PVP-v1.2.0-win64.exe`**（双人同屏 PVP 对战版）
+  - **新增「答题时游戏进行速度可调」**：顶栏一键循环切换 `原速(1x) / 0.75x / 0.5x / 0.25x / 暂停(0x)`，老师调试面板支持 `0.0 ~ 2.0` 精细调节并持久化保存；学生鼠标移入答题区或聚焦答题框时自动生效并弹出轻量状态条，移回草坪立即恢复常态倍速。
 - **`v1.1.0` — 经典 PVE 闯关版 (`PVZ-Classroom-PVE-v1.1.0-win64.exe`)**：
   - 保留左侧答题解锁植物卡与双面板分离设计，**移除僵尸方操作面板**，草坪扩展至全屏 5×9 经典大战场；
   - 僵尸进场逻辑 100% 沿用**原版植物大战僵尸自然波次机制**（普通波、旗前波、旗帜大波、最后一波红字预警、残半血提前刷新与 5 行经典小推车防线）；
@@ -43,8 +46,8 @@
 使用 **Godot 4.7+** 打开 `project.godot` 即可直接运行，或命令行导出对应版本的单文件 Windows `.exe`：
 ```bash
 # 导出 PVE 经典版
-godot --headless --path . --export-release "Windows Desktop PVE" export/PVZ-Classroom-PVE-v1.1.0-win64.exe
+godot --headless --path . --export-release "Windows Desktop PVE" export/PVZ-Classroom-PVE-v1.2.0-win64.exe
 
 # 导出 PVP 双人对战版
-godot --headless --path . --export-release "Windows Desktop" export/PVZ-Classroom-PVP-v1.1.0-win64.exe
+godot --headless --path . --export-release "Windows Desktop" export/PVZ-Classroom-PVP-v1.2.0-win64.exe
 ```

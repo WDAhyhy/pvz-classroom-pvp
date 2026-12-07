@@ -72,9 +72,10 @@ var all_quiz_choice_mode: bool = false
 
 
 func _ready() -> void:
-	is_pve_edition = OS.has_feature("pve_edition") or OS.get_cmdline_user_args().has("--pve")
-	cfg = get_default_config()
-	_load_saved_stats()
+	if not cfg.has("global"):
+		is_pve_edition = OS.has_feature("pve_edition") or OS.get_cmdline_user_args().has("--pve")
+		cfg = get_default_config()
+		_load_saved_stats()
 	bank = get_default_question_bank()
 	_load_saved_bank()
 	reset_quiz_for_new_match()
@@ -85,7 +86,7 @@ func get_stats_save_path() -> String:
 
 
 func set_edition_mode(pve: bool) -> void:
-	if is_pve_edition == pve:
+	if is_pve_edition == pve and cfg.has("global"):
 		return
 	is_pve_edition = pve
 	cfg = get_default_config()
@@ -108,6 +109,7 @@ func get_default_config() -> Dictionary:
 			"unlock_gift_res": 25,
 			"quiz_bonus_sun": 75,
 			"quiz_bonus_brain": 75,
+			"quiz_time_scale": 0.5,
 			"auto_collect_sun": true,
 			"pve_max_waves": 20,
 			"pve_zombie_multy": 1,
@@ -367,6 +369,39 @@ func _load_saved_stats() -> void:
 	var parsed = JSON.parse_string(txt)
 	if parsed is Dictionary:
 		_merge_dict(cfg, parsed)
+
+
+func set_quiz_time_scale(val: float) -> float:
+	var clamped := snappedf(clampf(val, 0.0, 2.0), 0.05)
+	cfg["global"]["quiz_time_scale"] = clamped
+	save_stats()
+	return clamped
+
+
+func cycle_quiz_time_scale() -> float:
+	var cur := float(cfg["global"].get("quiz_time_scale", 0.5))
+	var stops := [1.0, 0.75, 0.5, 0.25, 0.0]
+	var next_val := 1.0
+	for i in range(stops.size()):
+		if cur > stops[i] - 0.04:
+			next_val = stops[(i + 1) % stops.size()]
+			break
+	return set_quiz_time_scale(next_val)
+
+
+func format_speed_x(val: float) -> String:
+	var s := "%.2f" % val
+	while s.contains(".") and (s.ends_with("0") or s.ends_with(".")):
+		s = s.left(s.length() - 1)
+	return s + "x"
+
+
+func format_quiz_speed_label(val: float) -> String:
+	if val <= 0.001:
+		return "暂停(0x)"
+	if absf(val - 1.0) < 0.01:
+		return "原速(1x)"
+	return format_speed_x(val)
 
 
 func save_stats() -> void:

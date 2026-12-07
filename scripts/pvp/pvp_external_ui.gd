@@ -75,6 +75,7 @@ var ui_font: FontVariation
 var student_panel: Control
 var lbl_battle_header_hint: Label
 var btn_speed: Button
+var btn_quiz_speed: Button
 var btn_pause: Button
 var btn_sfx: Button
 var btn_bgm: Button
@@ -85,6 +86,9 @@ var side_ui := {
 	"plant": {},
 	"zombie": {},
 }
+var side_quiz_panels := {}
+var quiz_slow_banner: PanelContainer
+var lbl_quiz_slow_banner: Label
 var zombie_row_buttons: Array[Button] = []
 var btn_cancel_hand: Button
 var lbl_footer_guide: Label
@@ -181,11 +185,29 @@ func setup_with_game(p_game: MainGamePvp) -> void:
 func _process(delta: float) -> void:
 	if not is_instance_valid(game):
 		return
+	game.set_quiz_answering_active(_compute_is_answering_quiz())
 	_update_card_cooldowns_live()
 	if _is_pve():
 		_update_pve_wave_progress_live()
 	if is_instance_valid(award_rays_rect) and gameover_modal.visible:
 		award_rays_rect.rotation += delta * 0.55
+
+
+func _compute_is_answering_quiz() -> bool:
+	if not is_instance_valid(game) or game.is_pvp_over or game.is_pvp_paused or is_blocking_arena_input():
+		return false
+	for side in side_ui.keys():
+		var u: Dictionary = side_ui[side]
+		if u.has("input") and is_instance_valid(u["input"]):
+			if (u["input"] as LineEdit).has_focus():
+				return true
+	var mpos := get_ui_mouse_pos()
+	for panel in side_quiz_panels.values():
+		if is_instance_valid(panel) and panel.visible:
+			var r := Rect2(panel.position, panel.size)
+			if r.has_point(mpos):
+				return true
+	return false
 
 
 func get_ui_mouse_pos() -> Vector2:
@@ -344,6 +366,7 @@ func _build_all_ui() -> void:
 		_build_side_quiz_panel("zombie", Rect2(1454, 54, 306, 966))
 	_build_center_arena_hud()
 	_build_student_tactical_footer()
+	_build_quiz_slow_banner()
 
 	# 2. 老师调试与题库面板 (全屏独立视图，按需切换)
 	_build_teacher_panel()
@@ -409,19 +432,36 @@ func _build_student_top_bar() -> void:
 	btn_speed = Button.new()
 	btn_speed.text = "1.0x"
 	btn_speed.icon = ICO_SPEED
-	btn_speed.tooltip_text = "切换战斗倍速 (1.0x / 1.25x / 1.5x)"
+	btn_speed.tooltip_text = "切换常态战斗倍速 (1.0x / 1.25x / 1.5x)"
 	btn_speed.custom_minimum_size = Vector2(74, 36)
 	btn_speed.focus_mode = Control.FOCUS_NONE
 	btn_speed.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn_speed.pressed.connect(func():
 		var spd := game.cycle_game_speed()
-		btn_speed.text = "%.2gx" % spd if spd != 1.0 else "1.0x"
+		btn_speed.text = PvpSession.format_speed_x(spd) if spd != 1.0 else "1.0x"
 		if spd > 1.05:
 			_apply_btn_color(btn_speed, Color(0.50, 0.34, 0.10), Color(1.0, 0.78, 0.25))
 		else:
 			_apply_btn_color(btn_speed, Color(0.18, 0.23, 0.31), Color(0.36, 0.47, 0.62))
+		_refresh_quiz_slow_banner()
 	)
 	ctrl_wrap.add_child(btn_speed)
+
+	btn_quiz_speed = Button.new()
+	btn_quiz_speed.text = "答题:0.5x"
+	btn_quiz_speed.icon = ICO_SPEED
+	btn_quiz_speed.tooltip_text = "调节学生答题时游戏进行速度（点击循环切换：原速1x / 0.75x / 0.5x / 0.25x / 暂停0x；可在老师面板精细调 0.0~2.0）"
+	btn_quiz_speed.custom_minimum_size = Vector2(114, 36)
+	btn_quiz_speed.focus_mode = Control.FOCUS_NONE
+	btn_quiz_speed.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_quiz_speed.add_theme_font_size_override("font_size", 13)
+	btn_quiz_speed.pressed.connect(func():
+		PvpSession.cycle_quiz_time_scale()
+		SoundManager.play_other_SFX("tap")
+		_refresh_quiz_speed_button()
+		_refresh_quiz_slow_banner()
+	)
+	ctrl_wrap.add_child(btn_quiz_speed)
 
 	btn_pause = Button.new()
 	btn_pause.text = "暂停"
@@ -527,6 +567,7 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 	panel.size = rect.size
 	panel.add_theme_stylebox_override("panel", _make_box(panel_bg, accent.darkened(0.28), 2, 0, 10, 10))
 	student_panel.add_child(panel)
+	side_quiz_panels[side] = panel
 
 	var vbox := VBoxContainer.new()
 	vbox.position = Vector2(12, 12)
@@ -823,6 +864,7 @@ func _shake_control(ctrl: Control) -> void:
 		return
 	var base_x := ctrl.position.x
 	var tw := create_tween()
+	tw.set_ignore_time_scale(true)
 	tw.tween_property(ctrl, "position:x", base_x - 6.0, 0.04)
 	tw.tween_property(ctrl, "position:x", base_x + 6.0, 0.04)
 	tw.tween_property(ctrl, "position:x", base_x - 4.0, 0.04)
@@ -836,6 +878,7 @@ func _bounce_unlocked_card(side: String, cid: int) -> void:
 	var root: Control = map[cid]["root"]
 	root.pivot_offset = root.size * 0.5
 	var tw := create_tween()
+	tw.set_ignore_time_scale(true)
 	tw.tween_property(root, "scale", Vector2(1.22, 1.22), 0.12).set_ease(Tween.EASE_OUT)
 	tw.tween_property(root, "scale", Vector2.ONE, 0.16).set_ease(Tween.EASE_IN_OUT)
 
@@ -1334,6 +1377,66 @@ func _build_pve_arena_hud() -> void:
 	lbl_pause.add_theme_font_size_override("font_size", 17)
 	lbl_pause.add_theme_color_override("font_color", Color(1.0, 0.92, 0.36))
 	pause_banner.add_child(lbl_pause)
+
+
+func _build_quiz_slow_banner() -> void:
+	quiz_slow_banner = PanelContainer.new()
+	quiz_slow_banner.visible = false
+	quiz_slow_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var arena := game.get_arena_rect()
+	var bw := 420.0
+	quiz_slow_banner.position = Vector2(arena.position.x + (arena.size.x - bw) * 0.5, arena.position.y + 8.0)
+	quiz_slow_banner.size = Vector2(bw, 36)
+	quiz_slow_banner.add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.16, 0.24, 0.90), Color(0.42, 0.88, 1.0, 0.95), 2, 16, 14, 4))
+	student_panel.add_child(quiz_slow_banner)
+
+	lbl_quiz_slow_banner = Label.new()
+	lbl_quiz_slow_banner.text = "◆ 答题减速中：当前 0.5x 速度"
+	lbl_quiz_slow_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_quiz_slow_banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl_quiz_slow_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl_quiz_slow_banner.add_theme_font_size_override("font_size", 14)
+	lbl_quiz_slow_banner.add_theme_color_override("font_color", Color(0.75, 0.97, 1.0))
+	quiz_slow_banner.add_child(lbl_quiz_slow_banner)
+
+
+func _refresh_quiz_speed_button() -> void:
+	if not is_instance_valid(btn_quiz_speed):
+		return
+	var qs := game.get_quiz_time_scale_setting()
+	btn_quiz_speed.text = "答题:" + PvpSession.format_quiz_speed_label(qs)
+	if qs <= 0.001:
+		_apply_btn_color(btn_quiz_speed, Color(0.54, 0.30, 0.09), Color(1.0, 0.82, 0.28), Color(1.0, 0.96, 0.78))
+	elif qs < 0.99:
+		_apply_btn_color(btn_quiz_speed, Color(0.13, 0.36, 0.48), Color(0.42, 0.88, 1.0), Color(0.86, 0.98, 1.0))
+	elif qs > 1.01:
+		_apply_btn_color(btn_quiz_speed, Color(0.50, 0.18, 0.24), Color(1.0, 0.52, 0.56))
+	else:
+		_apply_btn_color(btn_quiz_speed, Color(0.18, 0.23, 0.31), Color(0.36, 0.47, 0.62))
+
+
+func _refresh_quiz_slow_banner() -> void:
+	if not is_instance_valid(quiz_slow_banner):
+		return
+	var q_scale := game.get_quiz_time_scale_setting()
+	var show := game.is_quiz_answering_active and not game.is_pvp_paused and not game.is_pvp_over and absf(q_scale - 1.0) > 0.01
+	quiz_slow_banner.visible = show
+	if not show:
+		return
+	if q_scale <= 0.001:
+		quiz_slow_banner.add_theme_stylebox_override("panel", _make_box(Color(0.22, 0.13, 0.04, 0.92), Color(1.0, 0.82, 0.28, 0.96), 2, 16, 14, 4))
+		lbl_quiz_slow_banner.text = "◆ 答题自动暂停中（移回草坪立即恢复战斗）"
+		lbl_quiz_slow_banner.add_theme_color_override("font_color", Color(1.0, 0.94, 0.52))
+	elif q_scale < 1.0:
+		var eff := game.get_effective_game_speed()
+		quiz_slow_banner.add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.16, 0.24, 0.90), Color(0.42, 0.88, 1.0, 0.95), 2, 16, 14, 4))
+		lbl_quiz_slow_banner.text = "◆ 答题减速中：当前 %s 速度（移回草坪恢复原速）" % PvpSession.format_speed_x(eff)
+		lbl_quiz_slow_banner.add_theme_color_override("font_color", Color(0.75, 0.97, 1.0))
+	else:
+		var eff := game.get_effective_game_speed()
+		quiz_slow_banner.add_theme_stylebox_override("panel", _make_box(Color(0.24, 0.08, 0.12, 0.90), Color(1.0, 0.48, 0.52, 0.95), 2, 16, 14, 4))
+		lbl_quiz_slow_banner.text = "◆ 答题加速挑战中：当前 %s 速度！" % PvpSession.format_speed_x(eff)
+		lbl_quiz_slow_banner.add_theme_color_override("font_color", Color(1.0, 0.80, 0.82))
 
 
 func _update_pve_wave_progress_live() -> void:
@@ -2468,16 +2571,17 @@ func _rebuild_all_tuning_grids() -> void:
 					["pve_max_waves", "总波次数(每10波1旗)", 10, 50, 10],
 					["pve_zombie_multy", "僵尸出怪倍率", 1, 5, 1],
 					["pve_first_wave_delay", "首波进场延迟(秒)", 2.0, 40.0, 1.0],
-				], true],
+				], true, false],
 				["◆ 植物方阳光经济", [
 					["initial_sun", "开局初始阳光", 0, 9999, 25],
 					["sun_regen_amount", "每次恢复阳光", 0, 500, 5],
 					["sun_regen_sec", "恢复间隔秒数", 0.5, 60.0, 0.5],
-				], false],
-				["◆ 课堂答题激励配置", [
+				], false, false],
+				["◆ 课堂答题与调速配置", [
 					["unlock_gift_res", "解锁赠礼阳光", 0, 1000, 5],
 					["quiz_bonus_sun", "满卡答对奖阳光", 0, 1000, 5],
-				], false],
+					["quiz_time_scale", "答题时游戏速度(0=暂停)", 0.0, 2.0, 0.05],
+				], false, true],
 			]
 		else:
 			groups = [
@@ -2485,25 +2589,26 @@ func _rebuild_all_tuning_grids() -> void:
 					["plant_crystal_max_hp", "植物水晶总血量", 100, 50000, 100],
 					["zombie_crystal_max_hp", "僵尸水晶总血量", 100, 50000, 100],
 					["bullet_to_crystal_mult", "植物打水晶倍率", 0.1, 10.0, 0.1],
-				], false],
+				], false, false],
 				["◆ 植物方阳光经济", [
 					["initial_sun", "开局初始阳光", 0, 9999, 25],
 					["sun_regen_amount", "每次恢复阳光", 0, 500, 5],
 					["sun_regen_sec", "恢复间隔秒数", 0.5, 60.0, 0.5],
-				], false],
+				], false, false],
 				["◆ 僵尸方大脑经济", [
 					["initial_brain", "开局初始大脑", 0, 9999, 25],
 					["brain_regen_amount", "每次恢复大脑", 0, 500, 5],
 					["brain_regen_sec", "恢复间隔秒数", 0.5, 60.0, 0.5],
-				], false],
-				["◆ 课堂答题激励配置", [
+				], false, false],
+				["◆ 课堂答题与调速配置", [
 					["unlock_gift_res", "解锁赠礼资源", 0, 1000, 5],
 					["quiz_bonus_sun", "满卡答对奖阳光", 0, 1000, 5],
 					["quiz_bonus_brain", "满卡答对奖大脑", 0, 1000, 5],
-				], false],
+					["quiz_time_scale", "答题时游戏速度(0=暂停)", 0.0, 2.0, 0.05],
+				], false, true],
 			]
 		for grp in groups:
-			global_tuning_grid.add_child(_create_global_tuning_card(str(grp[0]), g_ref, grp[1], bool(grp[2])))
+			global_tuning_grid.add_child(_create_global_tuning_card(str(grp[0]), g_ref, grp[1], bool(grp[2]), bool(grp[3])))
 
 	_is_rebuilding_tuning = false
 
@@ -2606,7 +2711,7 @@ func _create_unit_tuning_card(side: String, cid: int, dict_ref: Dictionary, role
 	return pc
 
 
-func _create_global_tuning_card(title: String, dict_ref: Dictionary, fields: Array, include_mower_toggle: bool = false) -> PanelContainer:
+func _create_global_tuning_card(title: String, dict_ref: Dictionary, fields: Array, include_mower_toggle: bool = false, include_quiz_speed_presets: bool = false) -> PanelContainer:
 	var pc := PanelContainer.new()
 	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pc.custom_minimum_size = Vector2(415, 0)
@@ -2639,6 +2744,46 @@ func _create_global_tuning_card(title: String, dict_ref: Dictionary, fields: Arr
 			lbl_teacher_status.text = "★ 已%s经典 5 行小推车（点右上角重开生效）" % ("启用" if pressed else "关闭")
 		)
 		v.add_child(cb_m)
+
+	if include_quiz_speed_presets:
+		var qsp_lbl := Label.new()
+		qsp_lbl.text = "答题时速度快捷档位（鼠标移入答题区或聚焦答题框自动生效）："
+		qsp_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		qsp_lbl.add_theme_font_size_override("font_size", 12)
+		qsp_lbl.add_theme_color_override("font_color", Color(0.72, 0.88, 0.98))
+		v.add_child(qsp_lbl)
+
+		var qsp_row := HBoxContainer.new()
+		qsp_row.add_theme_constant_override("separation", 5)
+		v.add_child(qsp_row)
+		var cur_qs := float(dict_ref.get("quiz_time_scale", 0.5))
+		var q_presets := [
+			[0.0, "暂停0x"],
+			[0.25, "0.25x"],
+			[0.5, "0.5x"],
+			[0.75, "0.75x"],
+			[1.0, "原速1x"],
+		]
+		for qp in q_presets:
+			var qb := Button.new()
+			qb.text = str(qp[1])
+			qb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			qb.custom_minimum_size = Vector2(0, 32)
+			qb.focus_mode = Control.FOCUS_NONE
+			qb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			qb.add_theme_font_size_override("font_size", 12)
+			var qv: float = float(qp[0])
+			if absf(cur_qs - qv) < 0.02:
+				_apply_btn_color(qb, Color(0.14, 0.46, 0.56), Color(0.46, 0.92, 1.0))
+			else:
+				_apply_btn_color(qb, Color(0.14, 0.20, 0.28), Color(0.32, 0.44, 0.58))
+			qb.pressed.connect(func():
+				PvpSession.set_quiz_time_scale(qv)
+				_rebuild_all_tuning_grids()
+				lbl_teacher_status.text = "★ 已设置答题时游戏速度为【%s】" % PvpSession.format_quiz_speed_label(qv)
+				SoundManager.play_other_SFX("tap")
+			)
+			qsp_row.add_child(qb)
 
 	return pc
 
@@ -2752,7 +2897,8 @@ func _build_modals_and_dialogs() -> void:
 1. 经典波次攻防：还原原版植物大战僵尸自然波次进场逻辑（含普通波、旗帜大波与最后一波红字预警），配备 5 行经典小推车防线！
 2. 胜负条件：击退全部波次并清空场上最后一只僵尸即获胜通关；若僵尸突破防线进入左侧房屋则失败。
 3. 答题解锁植物（模式 A）：开局 7 张经典植物卡默认锁定，在左侧答题区每答对 1 题永久解锁目标卡牌（点击顶部其它锁卡可自由切换优先解锁目标）；7 张全解锁后继续答对题直接领取额外阳光奖励！
-4. 丝滑纯鼠标操作（支持【点击放置】与【按住拖拽放置】）：
+4. 答题时游戏速度可调：顶栏设有【答题:0.5x】快捷档位（支持 暂停0x / 0.25x / 0.5x / 0.75x / 原速1x，并在老师调试面板支持 0.0~2.0 精细调节）；鼠标移入答题区或聚焦答题框时自动按设定速度运行，移回草坪立即恢复常态倍速！
+5. 丝滑纯鼠标操作（支持【点击放置】与【按住拖拽放置】）：
    · 种植物：点顶部已解锁植物卡 → 点击草坪任意 1~9 列格子即可种植；点【铲子】再点植物可铲除。
    · 取消选中：鼠标右键点击任意处，或点击草坪下方【放下卡牌/铲子】按钮。
 
@@ -2765,7 +2911,8 @@ func _build_modals_and_dialogs() -> void:
 1. 双方水晶胜负：植物方守护左侧【植物生命水晶】，僵尸方守护右侧【僵尸暗影水晶】，先击碎对方水晶者获胜！
 2. 僵尸肉身挡弹：植物常态向右射击；若该行有僵尸推进，僵尸会替水晶挡下子弹；若该行无僵尸阻挡，子弹将直击僵尸水晶！
 3. 异题答题开卡：开局双方卡牌默认锁定，左右双方同时抽取不同题目，每答对 1 题永久解锁目标卡牌（点击其它锁卡可切换目标）。
-4. 丝滑鼠标放置（支持【点击放置】与【按住拖拽放置】两种手感）：
+4. 答题时游戏速度可调：顶栏设有【答题:0.5x】快捷档位（支持 暂停0x / 0.25x / 0.5x / 0.75x / 原速1x，并在老师调试面板支持 0.0~2.0 精细调节）；鼠标移入任一侧答题区或聚焦答题框时自动生效，移回草坪立即恢复常态倍速！
+5. 丝滑鼠标放置（支持【点击放置】与【按住拖拽放置】两种手感）：
    · 种植物：点顶部已解锁植物卡 → 点击草坪左半场第 1~5 列绿色格子即可种植；点【铲子】再点植物可铲除。
    · 放僵尸：点顶部已解锁僵尸卡 → 鼠标移到草坪任意一行即可选中整行，点击该行任意位置即在该行最后一格（第9格）出怪！
    · 取消选中：鼠标右键点击任意处，或点击草坪下方【放下卡牌/铲子】按钮。
@@ -2955,6 +3102,8 @@ func _refresh_all_state() -> void:
 	lbl_sun_val.text = str(game.sun_amount)
 	if not _is_pve() and is_instance_valid(lbl_brain_val):
 		lbl_brain_val.text = str(game.brain_amount)
+	_refresh_quiz_speed_button()
+	_refresh_quiz_slow_banner()
 
 	# 铲子状态
 	shovel_icon_rect.visible = not game.is_shovel_selected
@@ -3028,7 +3177,7 @@ func _refresh_all_state() -> void:
 		if _last_p_hp < 0 or game.plant_crystal_hp > _last_p_hp:
 			bar_plant_lag.value = game.plant_crystal_hp
 		elif game.plant_crystal_hp < _last_p_hp:
-			create_tween().tween_property(bar_plant_lag, "value", float(game.plant_crystal_hp), 0.42).set_ease(Tween.EASE_OUT)
+			create_tween().set_ignore_time_scale(true).tween_property(bar_plant_lag, "value", float(game.plant_crystal_hp), 0.42).set_ease(Tween.EASE_OUT)
 		_last_p_hp = game.plant_crystal_hp
 		var p_pct := roundi(100.0 * float(game.plant_crystal_hp) / float(maxi(1, game.plant_crystal_max_hp)))
 		lbl_plant_crystal.text = "植物生命水晶  %d / %d (%d%%)" % [game.plant_crystal_hp, game.plant_crystal_max_hp, p_pct]
@@ -3039,7 +3188,7 @@ func _refresh_all_state() -> void:
 		if _last_z_hp < 0 or game.zombie_crystal_hp > _last_z_hp:
 			bar_zombie_lag.value = game.zombie_crystal_hp
 		elif game.zombie_crystal_hp < _last_z_hp:
-			create_tween().tween_property(bar_zombie_lag, "value", float(game.zombie_crystal_hp), 0.42).set_ease(Tween.EASE_OUT)
+			create_tween().set_ignore_time_scale(true).tween_property(bar_zombie_lag, "value", float(game.zombie_crystal_hp), 0.42).set_ease(Tween.EASE_OUT)
 		_last_z_hp = game.zombie_crystal_hp
 		var z_pct := roundi(100.0 * float(game.zombie_crystal_hp) / float(maxi(1, game.zombie_crystal_max_hp)))
 		lbl_zombie_crystal.text = "僵尸暗影水晶  %d / %d (%d%%)" % [game.zombie_crystal_hp, game.zombie_crystal_max_hp, z_pct]
