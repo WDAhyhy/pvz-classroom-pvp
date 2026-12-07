@@ -12,6 +12,8 @@ const PLANT_CRYSTAL_TEX := preload("res://assets/pvp/plant_crystal.png")
 const PLANT_CRYSTAL_DMG_TEX := preload("res://assets/pvp/plant_crystal_damaged.png")
 const FONT_PVZ := preload("res://assets/fonts/方正少儿_GBK.ttf")
 const EXTERNAL_UI_SCRIPT := preload("res://scripts/pvp/pvp_external_ui.gd")
+const MAIN_MENU_SCENE_PATH := "res://scenes/pvp/MainMenuClassroom.tscn"
+const PVP_SCENE_PATH := "res://scenes/pvp/MainGamePvp.tscn"
 
 const CAMERA_PVP_POS := Vector2(-288.4, -145.3)
 const CAMERA_PVP_ZOOM := Vector2(1.26, 1.26)
@@ -127,7 +129,7 @@ func _build_pve_zombie_refresh_types() -> Array[CharacterRegistry.ZombieType]:
 
 
 func _enter_tree() -> void:
-	if OS.has_feature("pve_edition") or OS.get_cmdline_user_args().has("--pve"):
+	if OS.has_feature("pve_edition"):
 		is_pve_mode = true
 	PvpSession.set_edition_mode(is_pve_mode)
 
@@ -380,6 +382,10 @@ func _setup_pvp_arena() -> void:
 	SoundManager.bgm_play.stop()
 	pvp_state_changed.emit()
 
+	if is_pve_mode and PvpSession.open_level_select_on_ready:
+		PvpSession.open_level_select_on_ready = false
+		external_ui.call_deferred("open_level_select_modal")
+
 
 func _on_world_sun_collected(val: int) -> void:
 	if is_pvp_over:
@@ -410,7 +416,7 @@ func complete_boss_victory(_glo_pos: Vector2) -> void:
 	_finish_pvp_match("plant")
 
 
-func load_pve_level(level_id: String, reset_custom_deck: bool = true) -> void:
+func _cleanup_before_scene_change() -> void:
 	is_pvp_paused = false
 	is_quiz_answering_active = false
 	is_quiz_auto_paused = false
@@ -421,10 +427,31 @@ func load_pve_level(level_id: String, reset_custom_deck: bool = true) -> void:
 	current_speed_scale = 1.0
 	Global.time_scale = 1.0
 	Engine.time_scale = 1.0
+	SoundManager.bgm_play.stop()
 	EventBus.clear_subscriptions()
 	PvpSession.reset_quiz_for_new_match()
+
+
+func load_pve_level(level_id: String, reset_custom_deck: bool = true) -> void:
+	_cleanup_before_scene_change()
 	var target_scene := PvpSession.select_pve_level(level_id, reset_custom_deck)
 	get_tree().change_scene_to_file(target_scene)
+
+
+func go_to_main_menu() -> void:
+	_cleanup_before_scene_change()
+	PvpSession.open_level_select_on_ready = false
+	get_tree().change_scene_to_file(MAIN_MENU_SCENE_PATH)
+
+
+func switch_mode(to_pve: bool) -> void:
+	_cleanup_before_scene_change()
+	PvpSession.open_level_select_on_ready = false
+	PvpSession.set_edition_mode(to_pve)
+	if to_pve:
+		get_tree().change_scene_to_file(PvpSession.get_pve_scene_path_for_current_level())
+	else:
+		get_tree().change_scene_to_file(PVP_SCENE_PATH)
 
 
 func _setup_pve_wave_hooks() -> void:

@@ -15,6 +15,7 @@ var is_pve_edition: bool = false
 var current_level_id: String = "1-1"
 var cleared_levels: Dictionary = {}
 var custom_plant_deck: Array[int] = []
+var open_level_select_on_ready: bool = false
 
 ## 首期客户指定的 7 大经典植物（对应 CharacterRegistry.PlantType 枚举值）
 const PLANT_ORDER: Array[int] = [
@@ -128,6 +129,11 @@ func _save_pve_progress() -> void:
 
 func get_current_level() -> Dictionary:
 	return PveLevels.get_level_by_id(current_level_id)
+
+
+func get_pve_scene_path_for_current_level() -> String:
+	var lv := get_current_level()
+	return str(PveLevels.SCENE_PATHS.get(str(lv.get("scene", "front")), PveLevels.SCENE_PATHS["front"]))
 
 
 func get_active_plant_deck() -> Array[int]:

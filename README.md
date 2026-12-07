@@ -8,7 +8,11 @@
 
 前往本仓库右侧 **[Releases 页面](../../releases)** 即可直接下载各版本免安装单文件 `.exe`（内嵌全部原版骨骼美术、字体与音效，双击即玩，100% 离线无需联网、全程纯鼠标操作）：
 
-- **`v1.3.0` — 最新版（全 5 大关 50 关完整冒险模式 · PVE 经典版 & PVP 双人对战版 `.exe`）**：
+- **`v1.4.0` — 最新版（PVE 全 50 关 & PVP 双人对战 · 单文件二合一整合版 `.exe`）**：
+  - **`PVZ-Classroom-v1.4.0-win64.exe`（仅需下载这一个 `.exe`！）**
+  - **统一整合启动主菜单**：双击一个程序即可选择进入 **【经典 PVE 冒险闯关（全 5 大关 50 关 + 48 植物自由选卡 + 僵王博士战）】** 或 **【双人同屏 PVP 水晶对战】**，也支持直达全 50 关选关地图；
+  - **战斗中随时无缝切换**：顶栏新增 **`主菜单`** 与 **`切PVP / 切PVE`** 一键切换按钮，共享离线题库、各自独立保存自定义数值配置，无需关闭重启程序！
+- **`v1.3.0` — 全 5 大关 50 关完整冒险模式（双 `.exe` 分体版）**：
   - **`PVZ-Classroom-PVE-v1.3.0-win64.exe`**（经典 PVE 全 50 关冒险版） & **`PVZ-Classroom-PVP-v1.3.0-win64.exe`**（双人同屏 PVP 对战版）
   - **经典 5 大关 × 10 小关 = 全 50 关完整做完 (`1-1` ~ `5-10`)**：
     - 第 1 大关 `1-1~1-10` 前院白天（5 行草坪）、第 2 大关 `2-1~2-10` 前院黑夜（墓碑夜战）、第 3 大关 `3-1~3-10` 后院泳池（6 行水陆 + 睡莲 + 6 台小推车/泳池清理车）、第 4 大关 `4-1~4-10` 黑夜浓雾（`4-10` 雷雨黑夜）、第 5 大关 `5-1~5-10` 斜面屋顶（前 4 列自带花盆 + 蹦极 + `5-10` 终极僵王博士 Boss 战）；
@@ -44,16 +48,14 @@
 
 ## 🛠️ 源码目录与二次打包说明
 
+- `scenes/pvp/MainMenuClassroom.tscn` & `scripts/pvp/main_menu_classroom.gd`：PVE 全 50 关 & PVP 双人二合一启动主菜单
 - `scenes/pvp/MainGamePve.tscn` / `MainGamePveBack.tscn` / `MainGamePveRoof.tscn` / `MainGamePvp.tscn` & `scripts/pvp/main_game_pvp.gd`：PVE 全 50 关（前院/泳池浓雾/屋顶+僵王）& PVP 双水晶主控引擎
 - `scripts/pvp/pve_levels.gd`：全 5 大关 50 关冒险关卡配置 + 全 48 植物 & 20 僵尸元数据
-- `scripts/pvp/pvp_external_ui.gd`：学生纯净主界面 + 全 50 关选关/48选7选卡弹窗 + 教师全屏题库与数值调试工作台
+- `scripts/pvp/pvp_external_ui.gd`：学生纯净主界面 + 顶栏一键模式切换 + 全 50 关选关/48选7选卡弹窗 + 教师全屏题库与数值调试工作台
 - `scripts/pvp/pvp_session.gd`：题库增删改查、分科预设、全四选一选项生成、通关进度与数值持久化
 
-使用 **Godot 4.7+** 打开 `project.godot` 即可直接运行，或命令行导出对应版本的单文件 Windows `.exe`：
+使用 **Godot 4.7+** 打开 `project.godot` 即可直接运行，或命令行导出**单文件二合一 Windows `.exe`**：
 ```bash
-# 导出 PVE 经典版（全 50 关）
-godot --headless --path . --export-release "Windows Desktop PVE" export/PVZ-Classroom-PVE-v1.3.0-win64.exe
-
-# 导出 PVP 双人对战版
-godot --headless --path . --export-release "Windows Desktop" export/PVZ-Classroom-PVP-v1.3.0-win64.exe
+# 导出二合一整合版（内置 PVE 全 50 关 + PVP 双人对战）
+godot --headless --path . --export-release "Windows Desktop" export/PVZ-Classroom-v1.4.0-win64.exe
 ```

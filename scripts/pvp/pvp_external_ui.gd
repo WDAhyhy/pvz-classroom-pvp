@@ -429,30 +429,55 @@ func _build_student_top_bar() -> void:
 	brand_h.add_child(_make_icon_rect(TEX_SUN, Vector2(28, 28)))
 
 	var lbl_title := Label.new()
-	lbl_title.text = "植物大战僵尸 · 课堂答题 PVE 经典版" if _is_pve() else "植物大战僵尸 · 课堂双人对战"
-	lbl_title.add_theme_font_size_override("font_size", 18)
+	lbl_title.text = "植物大战僵尸·PVE" if _is_pve() else "植物大战僵尸·PVP"
+	lbl_title.add_theme_font_size_override("font_size", 17)
 	lbl_title.add_theme_color_override("font_color", Color(1.0, 0.90, 0.36))
 	brand_h.add_child(lbl_title)
 
 	var mode_tag := PanelContainer.new()
 	mode_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	mode_tag.add_theme_stylebox_override("panel", _make_box(Color(0.12, 0.28, 0.18, 0.95), Color(0.36, 0.86, 0.52), 1, 10, 10, 3))
+	mode_tag.add_theme_stylebox_override("panel", _make_box(Color(0.12, 0.28, 0.18, 0.95), Color(0.36, 0.86, 0.52), 1, 10, 8, 3))
 	hbox.add_child(mode_tag)
 	var lbl_mtag := Label.new()
 	if _is_pve() and not game.current_level.is_empty():
 		lbl_mtag.text = "第 %s 关 · %s" % [game.current_level["id"], game.current_level["title"]]
 	else:
-		lbl_mtag.text = "经典PVE闯关" if _is_pve() else "学生对战面板"
+		lbl_mtag.text = "经典PVE闯关" if _is_pve() else "双人同屏对战"
 	lbl_mtag.add_theme_font_size_override("font_size", 12)
 	lbl_mtag.add_theme_color_override("font_color", Color(0.72, 1.0, 0.80))
 	mode_tag.add_child(lbl_mtag)
+
+	var btn_home := Button.new()
+	btn_home.text = "主菜单"
+	btn_home.tooltip_text = "返回二合一主菜单，自由选择 PVE 全 50 关冒险或 PVP 双人对战"
+	btn_home.custom_minimum_size = Vector2(68, 36)
+	btn_home.focus_mode = Control.FOCUS_NONE
+	btn_home.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_home.add_theme_font_size_override("font_size", 13)
+	_apply_btn_color(btn_home, Color(0.20, 0.28, 0.42), Color(0.50, 0.72, 0.96))
+	btn_home.pressed.connect(func(): game.go_to_main_menu())
+	hbox.add_child(btn_home)
+
+	var btn_switch_mode := Button.new()
+	btn_switch_mode.text = "切PVP" if _is_pve() else "切PVE"
+	btn_switch_mode.tooltip_text = "一键切换至【双人同屏 PVP 对战】模式" if _is_pve() else "一键切换至【经典 PVE 全 50 关冒险】模式"
+	btn_switch_mode.custom_minimum_size = Vector2(70, 36)
+	btn_switch_mode.focus_mode = Control.FOCUS_NONE
+	btn_switch_mode.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_switch_mode.add_theme_font_size_override("font_size", 13)
+	if _is_pve():
+		_apply_btn_color(btn_switch_mode, Color(0.42, 0.20, 0.62), Color(0.84, 0.56, 1.0))
+	else:
+		_apply_btn_color(btn_switch_mode, Color(0.14, 0.48, 0.30), Color(0.45, 0.96, 0.62))
+	btn_switch_mode.pressed.connect(func(): game.switch_mode(not _is_pve()))
+	hbox.add_child(btn_switch_mode)
 
 	if _is_pve():
 		btn_open_levels = Button.new()
 		btn_open_levels.text = "冒险选关(%d/50)" % PvpSession.get_cleared_count()
 		btn_open_levels.icon = ICO_FOLDER
 		btn_open_levels.tooltip_text = "打开全 5 大关 50 关冒险地图，支持任意跳关与 48 种经典植物自由选卡"
-		btn_open_levels.custom_minimum_size = Vector2(146, 36)
+		btn_open_levels.custom_minimum_size = Vector2(138, 36)
 		btn_open_levels.focus_mode = Control.FOCUS_NONE
 		btn_open_levels.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		btn_open_levels.add_theme_font_size_override("font_size", 13)
@@ -478,7 +503,7 @@ func _build_student_top_bar() -> void:
 	btn_speed.text = "1.0x"
 	btn_speed.icon = ICO_SPEED
 	btn_speed.tooltip_text = "切换常态战斗倍速 (1.0x / 1.25x / 1.5x)"
-	btn_speed.custom_minimum_size = Vector2(74, 36)
+	btn_speed.custom_minimum_size = Vector2(68, 36)
 	btn_speed.focus_mode = Control.FOCUS_NONE
 	btn_speed.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn_speed.pressed.connect(func():
@@ -496,7 +521,7 @@ func _build_student_top_bar() -> void:
 	btn_quiz_speed.text = "答题:0.5x"
 	btn_quiz_speed.icon = ICO_SPEED
 	btn_quiz_speed.tooltip_text = "调节学生答题时游戏进行速度（点击循环切换：原速1x / 0.75x / 0.5x / 0.25x / 暂停0x；可在老师面板精细调 0.0~2.0）"
-	btn_quiz_speed.custom_minimum_size = Vector2(114, 36)
+	btn_quiz_speed.custom_minimum_size = Vector2(108, 36)
 	btn_quiz_speed.focus_mode = Control.FOCUS_NONE
 	btn_quiz_speed.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn_quiz_speed.add_theme_font_size_override("font_size", 13)
@@ -591,7 +616,7 @@ func _build_student_top_bar() -> void:
 	btn_open_teacher.text = "老师调试与题库"
 	btn_open_teacher.icon = ICO_SLIDERS
 	btn_open_teacher.tooltip_text = "切换至教师管理面板：添加/修改题目、切换模式、调整植物与僵尸数值（自动暂停当前对局）"
-	btn_open_teacher.custom_minimum_size = Vector2(162, 36)
+	btn_open_teacher.custom_minimum_size = Vector2(150, 36)
 	btn_open_teacher.focus_mode = Control.FOCUS_NONE
 	btn_open_teacher.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_apply_btn_color(btn_open_teacher, Color(0.52, 0.34, 0.08), Color(1.0, 0.84, 0.28), Color(1.0, 0.96, 0.78))
@@ -3061,8 +3086,8 @@ func _build_modals_and_dialogs() -> void:
 	ui_root.add_child(gameover_modal)
 
 	var go_box := PanelContainer.new()
-	go_box.position = Vector2(540, 230)
-	go_box.size = Vector2(680, 440)
+	go_box.position = Vector2(490, 230)
+	go_box.size = Vector2(780, 440)
 	go_box.add_theme_stylebox_override("panel", _make_box(Color(0.08, 0.12, 0.19, 0.98), Color(1.0, 0.85, 0.28), 3, 18, 28, 24))
 	gameover_modal.add_child(go_box)
 
@@ -3151,6 +3176,16 @@ func _build_modals_and_dialogs() -> void:
 			open_level_select_modal()
 		)
 		go_btns.add_child(btn_gameover_levels)
+
+		var btn_go_home := Button.new()
+		btn_go_home.text = "主菜单"
+		btn_go_home.custom_minimum_size = Vector2(102, 50)
+		btn_go_home.focus_mode = Control.FOCUS_NONE
+		btn_go_home.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		_apply_btn_color(btn_go_home, Color(0.22, 0.28, 0.40), Color(0.52, 0.70, 0.94))
+		btn_go_home.add_theme_font_size_override("font_size", 16)
+		btn_go_home.pressed.connect(func(): game.go_to_main_menu())
+		go_btns.add_child(btn_go_home)
 	else:
 		var btn_again := Button.new()
 		btn_again.text = "再战一局（重新随机发题）"
@@ -3162,6 +3197,16 @@ func _build_modals_and_dialogs() -> void:
 		btn_again.add_theme_font_size_override("font_size", 19)
 		btn_again.pressed.connect(func(): game.restart_pvp_match())
 		go_btns.add_child(btn_again)
+
+		var btn_go_home := Button.new()
+		btn_go_home.text = "返回主菜单"
+		btn_go_home.custom_minimum_size = Vector2(140, 50)
+		btn_go_home.focus_mode = Control.FOCUS_NONE
+		btn_go_home.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		_apply_btn_color(btn_go_home, Color(0.22, 0.28, 0.40), Color(0.52, 0.70, 0.94))
+		btn_go_home.add_theme_font_size_override("font_size", 17)
+		btn_go_home.pressed.connect(func(): game.go_to_main_menu())
+		go_btns.add_child(btn_go_home)
 
 	# 3) 本地文件选择器
 	file_dialog_bank = FileDialog.new()
