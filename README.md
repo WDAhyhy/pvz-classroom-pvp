@@ -8,7 +8,11 @@
 
 前往本仓库右侧 **[Releases 页面](../../releases)** 即可直接下载各版本免安装单文件 `.exe`（内嵌全部原版骨骼美术、字体与音效，双击即玩，100% 离线无需联网、全程纯鼠标操作）：
 
-- **`v1.4.0` — 最新版（PVE 全 50 关 & PVP 双人对战 · 单文件二合一整合版 `.exe`）**：
+- **`v1.5.0` — 最新版（极简纯净界面 · 玩法介绍独立全屏分离 · 单文件二合一 `.exe`）**：
+  - **`PVZ-Classroom-v1.5.0-win64.exe`（仅需下载这一个 `.exe`！）**
+  - **界面极简化去冗杂**：主菜单、战斗顶栏、左右答题区、底部栏及草坪内全部移除冗长操作教学与提示语，画面只保留**题目、答题区域、游戏界面与必要按钮**，大屏更干净专注；
+  - **新增独立全屏【玩法介绍】界面**：主菜单与战斗顶栏均提供【玩法介绍】独立入口，按 PVE 50 关 / PVP 双水晶 / 答题与调速 / 老师调试台四大标签页集中查阅，打开自动暂停对局、返回无缝恢复。
+- **`v1.4.0` — 单文件二合一整合版**：
   - **`PVZ-Classroom-v1.4.0-win64.exe`（仅需下载这一个 `.exe`！）**
   - **统一整合启动主菜单**：双击一个程序即可选择进入 **【经典 PVE 冒险闯关（全 5 大关 50 关 + 48 植物自由选卡 + 僵王博士战）】** 或 **【双人同屏 PVP 水晶对战】**，也支持直达全 50 关选关地图；
   - **战斗中随时无缝切换**：顶栏新增 **`主菜单`** 与 **`切PVP / 切PVE`** 一键切换按钮，共享离线题库、各自独立保存自定义数值配置，无需关闭重启程序！
@@ -48,7 +52,8 @@
 
 ## 🛠️ 源码目录与二次打包说明
 
-- `scenes/pvp/MainMenuClassroom.tscn` & `scripts/pvp/main_menu_classroom.gd`：PVE 全 50 关 & PVP 双人二合一启动主菜单
+- `scripts/pvp/pvp_guide_screen.gd`：独立全屏【玩法介绍与操作说明】四标签页界面
+- `scenes/pvp/MainMenuClassroom.tscn` & `scripts/pvp/main_menu_classroom.gd`：极简 PVE & PVP 二合一启动主菜单
 - `scenes/pvp/MainGamePve.tscn` / `MainGamePveBack.tscn` / `MainGamePveRoof.tscn` / `MainGamePvp.tscn` & `scripts/pvp/main_game_pvp.gd`：PVE 全 50 关（前院/泳池浓雾/屋顶+僵王）& PVP 双水晶主控引擎
 - `scripts/pvp/pve_levels.gd`：全 5 大关 50 关冒险关卡配置 + 全 48 植物 & 20 僵尸元数据
 - `scripts/pvp/pvp_external_ui.gd`：学生纯净主界面 + 顶栏一键模式切换 + 全 50 关选关/48选7选卡弹窗 + 教师全屏题库与数值调试工作台
@@ -57,5 +62,5 @@
 使用 **Godot 4.7+** 打开 `project.godot` 即可直接运行，或命令行导出**单文件二合一 Windows `.exe`**：
 ```bash
 # 导出二合一整合版（内置 PVE 全 50 关 + PVP 双人对战）
-godot --headless --path . --export-release "Windows Desktop" export/PVZ-Classroom-v1.4.0-win64.exe
+godot --headless --path . --export-release "Windows Desktop" export/PVZ-Classroom-v1.5.0-win64.exe
 ```

@@ -705,18 +705,7 @@ func _draw_zone_overlay() -> void:
 			else:
 				zone_overlay.draw_rect(Rect2(hovered_cell.global_position, hovered_cell.size), Color(0.98, 0.28, 0.28, 0.20), true)
 				zone_overlay.draw_rect(Rect2(hovered_cell.global_position, hovered_cell.size), Color(1.0, 0.40, 0.40, 0.88), false, 2.5)
-				zone_overlay.draw_string(FONT_PVZ, hovered_cell.global_position + Vector2(4, hovered_cell.size.y * 0.55), "← 点左侧绿格", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.80, 0.45))
-
-		var tip_w := 460 if is_pve_mode else 398
-		zone_overlay.draw_rect(Rect2(45, 579, tip_w, 20), Color(0.05, 0.14, 0.08, 0.78), true)
-		var p_tip := ""
-		if is_shovel_selected:
-			p_tip = "★ 点击已有植物即可铲除（右键取消）"
-		elif is_pve_mode:
-			p_tip = "★ 左键点击草坪任意格子即可种植（支持拖拽放置 | 右键取消）"
-		else:
-			p_tip = "★ 左键点击第1~5列绿格种植（支持拖拽放置 | 右键取消）"
-		zone_overlay.draw_string(FONT_PVZ, Vector2(54, 593), p_tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.65, 1.0, 0.75))
+				zone_overlay.draw_string(FONT_PVZ, hovered_cell.global_position + Vector2(10, hovered_cell.size.y * 0.55), "不可种植", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.80, 0.45))
 
 	# 4. 选中僵尸卡时（仅 PVP）：全行任意位置悬停即选中该行，虚影与出怪点固定在该行最后一格（第9列）
 	if not is_pve_mode and selected_zombie_id != -1:
@@ -740,10 +729,7 @@ func _draw_zone_overlay() -> void:
 			zone_overlay.draw_rect(spawn_rect, Color(0.88, 0.45, 1.0, 0.28 + 0.12 * pulse), true)
 			zone_overlay.draw_rect(spawn_rect, Color(1.0, 0.90, 0.35, 0.98), false, 3.2)
 			zone_overlay.draw_rect(Rect2(c8.global_position.x - 2, c8.global_position.y + c8.size.y - 20, c8.size.x + 4, 20), Color(0.16, 0.06, 0.26, 0.86), true)
-			zone_overlay.draw_string(FONT_PVZ, Vector2(c8.global_position.x + 5, c8.global_position.y + c8.size.y - 6), "第%d行出怪格" % (hovered_zombie_row + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.92, 0.38))
-
-		zone_overlay.draw_rect(Rect2(446, 579, 412, 20), Color(0.13, 0.06, 0.20, 0.80), true)
-		zone_overlay.draw_string(FONT_PVZ, Vector2(454, 593), "★ 鼠标移到哪一行即选中哪行，点击任意处在该行最后一格出怪", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.94, 0.78, 1.0))
+			zone_overlay.draw_string(FONT_PVZ, Vector2(c8.global_position.x + 14, c8.global_position.y + c8.size.y - 6), "第%d行" % (hovered_zombie_row + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.92, 0.38))
 
 
 func _get_canvas_mouse_pos() -> Vector2:

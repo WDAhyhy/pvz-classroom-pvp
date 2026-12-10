@@ -73,7 +73,6 @@ var ui_font: FontVariation
 # 面板一：学生对战面板 (student_panel) 控件引用
 # ==============================================================================
 var student_panel: Control
-var lbl_battle_header_hint: Label
 var btn_speed: Button
 var btn_quiz_speed: Button
 var btn_pause: Button
@@ -92,7 +91,6 @@ var quiz_slow_banner: PanelContainer
 var lbl_quiz_slow_banner: Label
 var zombie_row_buttons: Array[Button] = []
 var btn_cancel_hand: Button
-var lbl_footer_guide: Label
 
 var lbl_sun_val: Label
 var lbl_brain_val: Label
@@ -149,8 +147,9 @@ var zombies_tuning_grid: GridContainer
 var global_tuning_grid: GridContainer
 var _is_rebuilding_tuning: bool = false
 
-# 弹窗与本地文件对话框
-var guide_modal: ColorRect
+# 独立全屏玩法介绍界面 + 胜负结算弹窗 + 本地文件对话框
+var guide_screen: PvpGuideScreen
+var _paused_by_guide: bool = false
 var gameover_modal: ColorRect
 var award_rays_rect: TextureRect
 var lbl_winner_title: Label
@@ -246,9 +245,9 @@ func get_ui_mouse_pos() -> Vector2:
 func is_blocking_arena_input() -> bool:
 	if is_instance_valid(teacher_panel) and teacher_panel.visible:
 		return true
-	if is_instance_valid(level_select_modal) and level_select_modal.visible:
+	if is_instance_valid(guide_screen) and guide_screen.visible:
 		return true
-	if is_instance_valid(guide_modal) and guide_modal.visible:
+	if is_instance_valid(level_select_modal) and level_select_modal.visible:
 		return true
 	if is_instance_valid(gameover_modal) and gameover_modal.visible:
 		return true
@@ -269,10 +268,41 @@ func notify_locked_attempt(side: String, card_id: int) -> void:
 	var ui: Dictionary = side_ui[side]
 	var u: Dictionary = PvpSession.cfg["plants" if side == "plant" else "zombies"].get(str(card_id), {})
 	var cname := str(u.get("name", "卡牌"))
+	(ui["fb_icon"] as TextureRect).visible = true
 	(ui["fb_icon"] as TextureRect).texture = ICO_TARGET
-	(ui["feedback"] as Label).text = "已选【%s】为目标，请先答对上方题目解锁！" % cname
+	(ui["feedback"] as Label).text = "解锁目标：%s" % cname
 	(ui["feedback"] as Label).add_theme_color_override("font_color", Color(1.0, 0.90, 0.34))
-	_shake_control(ui["onboard_box"])
+	_shake_control(ui["target_box"])
+
+
+func open_guide_screen(default_tab: String = "") -> void:
+	if not is_instance_valid(guide_screen) or guide_screen.visible:
+		return
+	_release_text_focus()
+	game.clear_hand_selection()
+	if not game.is_pvp_over and not game.is_pvp_paused:
+		_paused_by_guide = true
+		game.set_pvp_paused(true)
+	else:
+		_paused_by_guide = false
+	student_panel.visible = false
+	var tab := default_tab if not default_tab.is_empty() else ("pve" if _is_pve() else "pvp")
+	guide_screen.open_guide(tab, "返回游戏")
+	SoundManager.play_other_SFX("tap")
+
+
+func close_guide_screen() -> void:
+	if not is_instance_valid(guide_screen):
+		return
+	guide_screen.visible = false
+	student_panel.visible = true
+	if _paused_by_guide and not game.is_pvp_over:
+		game.set_pvp_paused(false)
+	_paused_by_guide = false
+	pause_banner.visible = game.is_pvp_paused
+	btn_pause.text = "继续" if game.is_pvp_paused else "暂停"
+	btn_pause.icon = ICO_PLAY if game.is_pvp_paused else ICO_PAUSE
+	_refresh_all_state()
 
 
 func open_teacher_panel(default_tab: String = "") -> void:
@@ -474,10 +504,9 @@ func _build_student_top_bar() -> void:
 
 	if _is_pve():
 		btn_open_levels = Button.new()
-		btn_open_levels.text = "冒险选关(%d/50)" % PvpSession.get_cleared_count()
+		btn_open_levels.text = "选关(%d/50)" % PvpSession.get_cleared_count()
 		btn_open_levels.icon = ICO_FOLDER
-		btn_open_levels.tooltip_text = "打开全 5 大关 50 关冒险地图，支持任意跳关与 48 种经典植物自由选卡"
-		btn_open_levels.custom_minimum_size = Vector2(138, 36)
+		btn_open_levels.custom_minimum_size = Vector2(118, 36)
 		btn_open_levels.focus_mode = Control.FOCUS_NONE
 		btn_open_levels.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		btn_open_levels.add_theme_font_size_override("font_size", 13)
@@ -485,14 +514,9 @@ func _build_student_top_bar() -> void:
 		btn_open_levels.pressed.connect(func(): open_level_select_modal())
 		hbox.add_child(btn_open_levels)
 
-	lbl_battle_header_hint = Label.new()
-	lbl_battle_header_hint.text = "◆ 左侧答题解锁植物卡 → 在草坪任意格子布阵，击退全部波次僵尸保卫家园！" if _is_pve() else "◆ 两侧独立答题解锁卡牌 → 摧毁对方基地水晶获胜！"
-	lbl_battle_header_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl_battle_header_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl_battle_header_hint.clip_text = true
-	lbl_battle_header_hint.add_theme_font_size_override("font_size", 14)
-	lbl_battle_header_hint.add_theme_color_override("font_color", Color(0.84, 0.93, 1.0))
-	hbox.add_child(lbl_battle_header_hint)
+	var top_spacer := Control.new()
+	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hbox.add_child(top_spacer)
 
 	var ctrl_wrap := HBoxContainer.new()
 	ctrl_wrap.add_theme_constant_override("separation", 6)
@@ -604,19 +628,19 @@ func _build_student_top_bar() -> void:
 	ctrl_wrap.add_child(btn_fullscreen)
 
 	var btn_help := Button.new()
-	btn_help.text = "规则"
+	btn_help.text = "玩法介绍"
 	btn_help.icon = ICO_HELP
-	btn_help.custom_minimum_size = Vector2(74, 36)
+	btn_help.custom_minimum_size = Vector2(102, 36)
 	btn_help.focus_mode = Control.FOCUS_NONE
 	btn_help.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn_help.pressed.connect(func(): guide_modal.visible = true)
+	_apply_btn_color(btn_help, Color(0.16, 0.34, 0.52), Color(0.46, 0.78, 1.0))
+	btn_help.pressed.connect(func(): open_guide_screen())
 	ctrl_wrap.add_child(btn_help)
 
 	btn_open_teacher = Button.new()
-	btn_open_teacher.text = "老师调试与题库"
+	btn_open_teacher.text = "老师调试"
 	btn_open_teacher.icon = ICO_SLIDERS
-	btn_open_teacher.tooltip_text = "切换至教师管理面板：添加/修改题目、切换模式、调整植物与僵尸数值（自动暂停当前对局）"
-	btn_open_teacher.custom_minimum_size = Vector2(150, 36)
+	btn_open_teacher.custom_minimum_size = Vector2(114, 36)
 	btn_open_teacher.focus_mode = Control.FOCUS_NONE
 	btn_open_teacher.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_apply_btn_color(btn_open_teacher, Color(0.52, 0.34, 0.08), Color(1.0, 0.84, 0.28), Color(1.0, 0.96, 0.78))
@@ -667,22 +691,9 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 	lbl_score.add_theme_color_override("font_color", Color(0.88, 0.94, 1.0))
 	score_pill.add_child(lbl_score)
 
-	# 2) 解锁引导进度条
-	var onboard_box := PanelContainer.new()
-	onboard_box.custom_minimum_size = Vector2(0, 32)
-	onboard_box.add_theme_stylebox_override("panel", _make_box(Color(0.18, 0.15, 0.05, 0.95), Color(0.92, 0.76, 0.25), 1, 6, 8, 4))
-	vbox.add_child(onboard_box)
-	var lbl_onboard := Label.new()
-	lbl_onboard.text = "★ 第1步：答对下方题目，解锁首张卡牌！"
-	lbl_onboard.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl_onboard.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl_onboard.add_theme_font_size_override("font_size", 13)
-	lbl_onboard.add_theme_color_override("font_color", Color(1.0, 0.92, 0.38))
-	onboard_box.add_child(lbl_onboard)
-
-	# 3) 待解锁目标展示卡
+	# 2) 待解锁目标展示卡（精简：仅图标、目标名、已解锁进度）
 	var target_box := PanelContainer.new()
-	target_box.custom_minimum_size = Vector2(0, 88)
+	target_box.custom_minimum_size = Vector2(0, 82)
 	target_box.add_theme_stylebox_override("panel", _make_box(Color(0.05, 0.08, 0.12, 0.94), accent.darkened(0.30), 1, 8, 8, 6))
 	vbox.add_child(target_box)
 
@@ -698,7 +709,7 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 	var target_info := VBoxContainer.new()
 	target_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	target_info.alignment = BoxContainer.ALIGNMENT_CENTER
-	target_info.add_theme_constant_override("separation", 4)
+	target_info.add_theme_constant_override("separation", 6)
 	target_hbox.add_child(target_info)
 
 	var t_name_row := HBoxContainer.new()
@@ -708,23 +719,23 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 	t_name_row.add_child(target_badge_ico)
 
 	var lbl_target_name := Label.new()
-	lbl_target_name.text = "待解锁：普通豌豆射手"
+	lbl_target_name.text = "目标：豌豆射手"
 	lbl_target_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl_target_name.clip_text = true
-	lbl_target_name.add_theme_font_size_override("font_size", 15)
+	lbl_target_name.add_theme_font_size_override("font_size", 16)
 	lbl_target_name.add_theme_color_override("font_color", Color(1.0, 0.92, 0.36))
 	t_name_row.add_child(lbl_target_name)
 
 	var lbl_target_desc := Label.new()
-	lbl_target_desc.text = "点击顶部其它锁卡可自由切换优先解锁目标"
-	lbl_target_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_target_desc.add_theme_font_size_override("font_size", 12)
-	lbl_target_desc.add_theme_color_override("font_color", Color(0.76, 0.85, 0.94))
+	lbl_target_desc.text = "已解锁 0 / 7"
+	lbl_target_desc.add_theme_font_size_override("font_size", 13)
+	lbl_target_desc.add_theme_color_override("font_color", Color(0.76, 0.88, 0.96))
 	target_info.add_child(lbl_target_desc)
 
-	# 4) 宽敞大字号专属题目卡片
+	# 3) 宽敞大字号题目区（自适应填满剩余空间）
 	var q_box := PanelContainer.new()
-	q_box.custom_minimum_size = Vector2(0, 168)
+	q_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	q_box.custom_minimum_size = Vector2(0, 210)
 	q_box.add_theme_stylebox_override("panel", _make_box(Color(0.05, 0.08, 0.13, 0.98), accent, 2, 10, 12, 10))
 	vbox.add_child(q_box)
 
@@ -735,9 +746,9 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 	var q_head := HBoxContainer.new()
 	q_vbox.add_child(q_head)
 	var lbl_q_tag := Label.new()
-	lbl_q_tag.text = "◆ 当前题目（答对即解锁植物）" if _is_pve() else "◆ 当前题目（异题防偷看）"
+	lbl_q_tag.text = "题目"
 	lbl_q_tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl_q_tag.add_theme_font_size_override("font_size", 13)
+	lbl_q_tag.add_theme_font_size_override("font_size", 14)
 	lbl_q_tag.add_theme_color_override("font_color", accent.lightened(0.32))
 	q_head.add_child(lbl_q_tag)
 
@@ -756,64 +767,64 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 	q_head.add_child(btn_skip)
 
 	var lbl_question := Label.new()
-	lbl_question.text = "正在抽取题目..."
+	lbl_question.text = ""
 	lbl_question.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl_question.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	lbl_question.add_theme_font_size_override("font_size", 19)
+	lbl_question.add_theme_font_size_override("font_size", 21)
 	lbl_question.add_theme_color_override("font_color", Color(1.0, 0.99, 0.94))
 	q_vbox.add_child(lbl_question)
 
-	# 5) 2x2 大号快捷选项区（零截断）
+	# 4) 2x2 快捷选项区（仅选择题/词条题显示，计算题自动收起零干扰）
 	var choices_wrap := VBoxContainer.new()
-	choices_wrap.custom_minimum_size = Vector2(0, 92)
-	choices_wrap.add_theme_constant_override("separation", 5)
+	choices_wrap.add_theme_constant_override("separation", 6)
 	vbox.add_child(choices_wrap)
 
-	# 6) 显眼答案框 + 提交按钮
+	# 5) 答案框 + 提交按钮
 	var ans_hbox := HBoxContainer.new()
 	ans_hbox.add_theme_constant_override("separation", 6)
 	vbox.add_child(ans_hbox)
 
 	var ans_input := LineEdit.new()
-	ans_input.placeholder_text = "点上方选项或下方数字键..."
+	ans_input.placeholder_text = "输入答案"
 	ans_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ans_input.custom_minimum_size = Vector2(0, 44)
-	ans_input.add_theme_font_size_override("font_size", 18)
+	ans_input.custom_minimum_size = Vector2(0, 46)
+	ans_input.add_theme_font_size_override("font_size", 19)
 	ans_input.text_submitted.connect(func(_t): _submit_side_answer(side))
 	ans_hbox.add_child(ans_input)
 
 	var btn_submit := Button.new()
-	btn_submit.text = "提交解锁"
+	btn_submit.text = "提交"
 	btn_submit.icon = ICO_CHECK
-	btn_submit.custom_minimum_size = Vector2(106, 44)
+	btn_submit.custom_minimum_size = Vector2(88, 46)
 	btn_submit.focus_mode = Control.FOCUS_NONE
 	btn_submit.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_apply_btn_color(btn_submit, Color(0.15, 0.55, 0.28) if is_plant else Color(0.46, 0.22, 0.68), accent)
 	btn_submit.pressed.connect(func(): _submit_side_answer(side))
 	ans_hbox.add_child(btn_submit)
 
-	# 7) 答题即时反馈条
+	# 6) 精简反馈行（初始空白，仅在答题后显示简短结果）
 	var fb_row := HBoxContainer.new()
-	fb_row.custom_minimum_size = Vector2(0, 26)
+	fb_row.custom_minimum_size = Vector2(0, 24)
 	fb_row.add_theme_constant_override("separation", 6)
 	vbox.add_child(fb_row)
 
 	var fb_icon := _make_icon_rect(ICO_TARGET, Vector2(18, 18))
+	fb_icon.visible = false
 	fb_row.add_child(fb_icon)
 
 	var lbl_feedback := Label.new()
-	lbl_feedback.text = "答对 1 题即可永久解锁目标卡！"
+	lbl_feedback.text = ""
 	lbl_feedback.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl_feedback.clip_text = true
-	lbl_feedback.add_theme_font_size_override("font_size", 13)
+	lbl_feedback.add_theme_font_size_override("font_size", 14)
 	lbl_feedback.add_theme_color_override("font_color", Color(0.80, 0.90, 0.98))
 	fb_row.add_child(lbl_feedback)
 
-	# 8) 宽敞大按钮 4x5 纯鼠标数字与选项键盘
+	# 7) 宽敞舒适 4x5 纯鼠标答题键盘
 	var pad_grid := GridContainer.new()
 	pad_grid.columns = 5
-	pad_grid.add_theme_constant_override("h_separation", 5)
-	pad_grid.add_theme_constant_override("v_separation", 5)
+	pad_grid.add_theme_constant_override("h_separation", 6)
+	pad_grid.add_theme_constant_override("v_separation", 6)
 	vbox.add_child(pad_grid)
 
 	var keys := [
@@ -826,10 +837,10 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 		var kb := Button.new()
 		kb.text = k_txt
 		kb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		kb.custom_minimum_size = Vector2(0, 44)
+		kb.custom_minimum_size = Vector2(0, 52)
 		kb.focus_mode = Control.FOCUS_NONE
 		kb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		kb.add_theme_font_size_override("font_size", 13 if k_txt.length() >= 2 else 17)
+		kb.add_theme_font_size_override("font_size", 14 if k_txt.length() >= 2 else 18)
 		if k_txt in ["A", "B", "C", "D"]:
 			_apply_btn_color(kb, Color(0.18, 0.32, 0.50), Color(0.42, 0.68, 0.95))
 		elif k_txt in ["清空", "退格"]:
@@ -839,31 +850,9 @@ func _build_side_quiz_panel(side: String, rect: Rect2) -> void:
 		kb.pressed.connect(_on_keypad_pressed.bind(side, k_txt))
 		pad_grid.add_child(kb)
 
-	# 9) 精简两行操作口诀
-	var tip_card := PanelContainer.new()
-	tip_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	tip_card.add_theme_stylebox_override("panel", _make_box(Color(0.04, 0.07, 0.11, 0.85), accent.darkened(0.42), 1, 8, 10, 8))
-	vbox.add_child(tip_card)
-
-	var lbl_tip := Label.new()
-	lbl_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_tip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl_tip.add_theme_font_size_override("font_size", 13)
-	if is_plant:
-		if _is_pve():
-			lbl_tip.text = "【经典 PVE 出战三步曲】\n1. 在上方答题解锁植物卡\n2. 鼠标点顶部植物卡（或按住拖拽）\n3. 点击草坪任意 1~9 列格子立即种植，守卫家园！"
-		else:
-			lbl_tip.text = "【植物出战三步曲】\n1. 在上方答题解锁植物卡\n2. 鼠标点顶部植物卡（或按住拖拽）\n3. 点击草坪左侧 1~5 列绿格立即种植！"
-		lbl_tip.add_theme_color_override("font_color", Color(0.78, 0.96, 0.84))
-	else:
-		lbl_tip.text = "【僵尸出战三步曲】\n1. 在上方答题解锁僵尸卡\n2. 鼠标点顶部僵尸卡（或按住拖拽）\n3. 点击草坪任意一行即可在该行末格出怪！"
-		lbl_tip.add_theme_color_override("font_color", Color(0.88, 0.78, 0.98))
-	tip_card.add_child(lbl_tip)
-
 	side_ui[side] = {
 		"score": lbl_score,
-		"onboard_box": onboard_box,
-		"onboard_lbl": lbl_onboard,
+		"target_box": target_box,
 		"target_slot": target_card_slot,
 		"target_ico": target_badge_ico,
 		"target_name": lbl_target_name,
@@ -896,9 +885,10 @@ func _submit_side_answer(side: String) -> void:
 	var ui: Dictionary = side_ui[side]
 	var le: LineEdit = ui["input"]
 	var raw := le.text.strip_edges()
+	(ui["fb_icon"] as TextureRect).visible = true
 	if raw.is_empty():
 		(ui["fb_icon"] as TextureRect).texture = ICO_CROSS
-		ui["feedback"].text = "请先点击选项或输入答案再提交！"
+		ui["feedback"].text = "请输入答案"
 		ui["feedback"].add_theme_color_override("font_color", Color(1.0, 0.78, 0.30))
 		_shake_control(ui["ans_row"])
 		SoundManager.play_other_SFX("buzzer")
@@ -911,18 +901,18 @@ func _submit_side_answer(side: String) -> void:
 		var rtype := str(res.get("type", ""))
 		(ui["fb_icon"] as TextureRect).texture = ICO_CHECK
 		if rtype == "unlocked":
-			ui["feedback"].text = "答对！已解锁【%s】→ 点顶部卡牌出战！" % res["name"]
+			ui["feedback"].text = "已解锁【%s】" % res["name"]
 			_bounce_unlocked_card(side, int(res.get("id", -1)))
 		elif rtype == "progress":
-			ui["feedback"].text = "答对！【%s】解锁进度 %d/%d" % [res["name"], res["cur"], res["need"]]
+			ui["feedback"].text = "答对！%s %d/%d" % [res["name"], res["cur"], res["need"]]
 		elif rtype == "bonus":
-			ui["feedback"].text = "答对！奖励 +%d %s！" % [res["amount"], res["res"]]
+			ui["feedback"].text = "答对！+%d %s" % [res["amount"], res["res"]]
 		ui["feedback"].add_theme_color_override("font_color", Color(0.40, 1.0, 0.56))
 		_refresh_side_question(side)
 		_refresh_all_state()
 	else:
 		(ui["fb_icon"] as TextureRect).texture = ICO_CROSS
-		ui["feedback"].text = "答案不对，未解锁卡牌，再试一次！"
+		ui["feedback"].text = "回答错误"
 		ui["feedback"].add_theme_color_override("font_color", Color(1.0, 0.44, 0.44))
 		_shake_control(ui["ans_row"])
 		SoundManager.play_other_SFX("buzzer")
@@ -967,6 +957,7 @@ func _refresh_side_question(side: String) -> void:
 	var choices: Array = cur.get("choices", [])
 	var cmode := str(cur.get("choice_mode", "keypad"))
 	if choices.size() >= 2:
+		cbox.visible = true
 		var grid := GridContainer.new()
 		grid.columns = 2
 		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -977,7 +968,7 @@ func _refresh_side_question(side: String) -> void:
 			var b := Button.new()
 			b.text = ("选 " + str(opt)) if cmode == "abcd" else str(opt)
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			b.custom_minimum_size = Vector2(0, 41)
+			b.custom_minimum_size = Vector2(0, 42)
 			b.focus_mode = Control.FOCUS_NONE
 			b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			b.clip_text = true
@@ -989,18 +980,7 @@ func _refresh_side_question(side: String) -> void:
 			)
 			grid.add_child(b)
 	else:
-		var tip_panel := PanelContainer.new()
-		tip_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		tip_panel.add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.10, 0.15, 0.85), Color(0.28, 0.42, 0.58), 1, 8, 10, 8))
-		cbox.add_child(tip_panel)
-		var lbl_tip := Label.new()
-		lbl_tip.text = "◆ 计算题：请用鼠标点按下方数字键盘作答\n（老师可在调试面板开启【全题四选一秒点模式】）"
-		lbl_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		lbl_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl_tip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		lbl_tip.add_theme_font_size_override("font_size", 12)
-		lbl_tip.add_theme_color_override("font_color", Color(0.70, 0.84, 0.96))
-		tip_panel.add_child(lbl_tip)
+		cbox.visible = false
 	_refresh_quiz_scores()
 
 
@@ -1230,18 +1210,18 @@ func _build_center_arena_hud() -> void:
 
 	hp_row.add_child(_make_icon_rect(TEX_ZOMBIE_CRYSTAL, Vector2(22, 30)))
 
-	# 暂停横幅
+	# 暂停横幅（简洁居中）
 	pause_banner = PanelContainer.new()
 	pause_banner.visible = false
-	pause_banner.position = Vector2(650, 520)
-	pause_banner.size = Vector2(460, 72)
-	pause_banner.add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.09, 0.15, 0.95), Color(1.0, 0.84, 0.26), 3, 12, 18, 12))
+	pause_banner.position = Vector2(780, 520)
+	pause_banner.size = Vector2(200, 62)
+	pause_banner.add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.09, 0.15, 0.94), Color(1.0, 0.84, 0.26), 2, 12, 16, 10))
 	student_panel.add_child(pause_banner)
 	var lbl_pause := Label.new()
-	lbl_pause.text = "◆ 课堂对战已暂停（点击右上角【继续】恢复战斗）"
+	lbl_pause.text = "已暂停"
 	lbl_pause.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl_pause.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl_pause.add_theme_font_size_override("font_size", 17)
+	lbl_pause.add_theme_font_size_override("font_size", 22)
 	lbl_pause.add_theme_color_override("font_color", Color(1.0, 0.92, 0.36))
 	pause_banner.add_child(lbl_pause)
 
@@ -1441,18 +1421,18 @@ func _build_pve_arena_hud() -> void:
 	pve_wave_head.visible = not is_boss_lv
 	pve_wave_bar_track.add_child(pve_wave_head)
 
-	# 暂停横幅（居中于 PVE 大草坪）
+	# 暂停横幅（简洁居中于 PVE 草坪）
 	pause_banner = PanelContainer.new()
 	pause_banner.visible = false
-	pause_banner.position = Vector2(803, 520)
-	pause_banner.size = Vector2(460, 72)
-	pause_banner.add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.09, 0.15, 0.95), Color(1.0, 0.84, 0.26), 3, 12, 18, 12))
+	pause_banner.position = Vector2(933, 520)
+	pause_banner.size = Vector2(200, 62)
+	pause_banner.add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.09, 0.15, 0.94), Color(1.0, 0.84, 0.26), 2, 12, 16, 10))
 	student_panel.add_child(pause_banner)
 	var lbl_pause := Label.new()
-	lbl_pause.text = "◆ 课堂闯关已暂停（点击右上角【继续】恢复战斗）"
+	lbl_pause.text = "已暂停"
 	lbl_pause.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl_pause.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl_pause.add_theme_font_size_override("font_size", 17)
+	lbl_pause.add_theme_font_size_override("font_size", 22)
 	lbl_pause.add_theme_color_override("font_color", Color(1.0, 0.92, 0.36))
 	pause_banner.add_child(lbl_pause)
 
@@ -1462,14 +1442,14 @@ func _build_quiz_slow_banner() -> void:
 	quiz_slow_banner.visible = false
 	quiz_slow_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var arena := game.get_arena_rect()
-	var bw := 420.0
+	var bw := 170.0
 	quiz_slow_banner.position = Vector2(arena.position.x + (arena.size.x - bw) * 0.5, arena.position.y + 8.0)
-	quiz_slow_banner.size = Vector2(bw, 36)
-	quiz_slow_banner.add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.16, 0.24, 0.90), Color(0.42, 0.88, 1.0, 0.95), 2, 16, 14, 4))
+	quiz_slow_banner.size = Vector2(bw, 32)
+	quiz_slow_banner.add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.16, 0.24, 0.88), Color(0.42, 0.88, 1.0, 0.95), 2, 14, 12, 3))
 	student_panel.add_child(quiz_slow_banner)
 
 	lbl_quiz_slow_banner = Label.new()
-	lbl_quiz_slow_banner.text = "◆ 答题减速中：当前 0.5x 速度"
+	lbl_quiz_slow_banner.text = "答题 0.5x"
 	lbl_quiz_slow_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl_quiz_slow_banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl_quiz_slow_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1502,18 +1482,18 @@ func _refresh_quiz_slow_banner() -> void:
 	if not show:
 		return
 	if q_scale <= 0.001:
-		quiz_slow_banner.add_theme_stylebox_override("panel", _make_box(Color(0.22, 0.13, 0.04, 0.92), Color(1.0, 0.82, 0.28, 0.96), 2, 16, 14, 4))
-		lbl_quiz_slow_banner.text = "◆ 答题自动暂停中（移回草坪立即恢复战斗）"
+		quiz_slow_banner.add_theme_stylebox_override("panel", _make_box(Color(0.22, 0.13, 0.04, 0.92), Color(1.0, 0.82, 0.28, 0.96), 2, 14, 12, 3))
+		lbl_quiz_slow_banner.text = "答题暂停"
 		lbl_quiz_slow_banner.add_theme_color_override("font_color", Color(1.0, 0.94, 0.52))
 	elif q_scale < 1.0:
 		var eff := game.get_effective_game_speed()
-		quiz_slow_banner.add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.16, 0.24, 0.90), Color(0.42, 0.88, 1.0, 0.95), 2, 16, 14, 4))
-		lbl_quiz_slow_banner.text = "◆ 答题减速中：当前 %s 速度（移回草坪恢复原速）" % PvpSession.format_speed_x(eff)
+		quiz_slow_banner.add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.16, 0.24, 0.88), Color(0.42, 0.88, 1.0, 0.95), 2, 14, 12, 3))
+		lbl_quiz_slow_banner.text = "答题 %s" % PvpSession.format_speed_x(eff)
 		lbl_quiz_slow_banner.add_theme_color_override("font_color", Color(0.75, 0.97, 1.0))
 	else:
 		var eff := game.get_effective_game_speed()
-		quiz_slow_banner.add_theme_stylebox_override("panel", _make_box(Color(0.24, 0.08, 0.12, 0.90), Color(1.0, 0.48, 0.52, 0.95), 2, 16, 14, 4))
-		lbl_quiz_slow_banner.text = "◆ 答题加速挑战中：当前 %s 速度！" % PvpSession.format_speed_x(eff)
+		quiz_slow_banner.add_theme_stylebox_override("panel", _make_box(Color(0.24, 0.08, 0.12, 0.88), Color(1.0, 0.48, 0.52, 0.95), 2, 14, 12, 3))
+		lbl_quiz_slow_banner.text = "答题 %s" % PvpSession.format_speed_x(eff)
 		lbl_quiz_slow_banner.add_theme_color_override("font_color", Color(1.0, 0.80, 0.82))
 
 
@@ -1532,7 +1512,7 @@ func _update_pve_wave_progress_live() -> void:
 
 
 # ==============================================================================
-# 【面板一：学生对战面板】 4. 草坪底部轻量学生快捷操作条 (306..1454, 932..1020)
+# 【面板一：学生对战面板】 4. 草坪底部极简操作条（零文字说明，仅保留必要按钮）
 # ==============================================================================
 func _build_student_tactical_footer() -> void:
 	var footer := Panel.new()
@@ -1542,66 +1522,50 @@ func _build_student_tactical_footer() -> void:
 	else:
 		footer.position = Vector2(306, 932)
 		footer.size = Vector2(1148, 88)
-	footer.add_theme_stylebox_override("panel", _make_box(Color(0.07, 0.11, 0.16, 0.99), Color(0.30, 0.40, 0.54, 1.0), 2, 0, 12, 8))
+	footer.add_theme_stylebox_override("panel", _make_box(Color(0.07, 0.11, 0.16, 0.99), Color(0.26, 0.34, 0.46, 0.95), 1, 0, 12, 8))
 	student_panel.add_child(footer)
 
 	var hbox := HBoxContainer.new()
 	if _is_pve():
-		hbox.position = Vector2(16, 12)
-		hbox.size = Vector2(1422, 52)
+		hbox.position = Vector2(16, 14)
+		hbox.size = Vector2(1422, 48)
 	else:
-		hbox.position = Vector2(14, 10)
-		hbox.size = Vector2(1120, 68)
+		hbox.position = Vector2(16, 18)
+		hbox.size = Vector2(1116, 52)
 	hbox.add_theme_constant_override("separation", 12)
 	footer.add_child(hbox)
 
 	btn_cancel_hand = Button.new()
-	btn_cancel_hand.text = "当前未拿起卡牌"
+	btn_cancel_hand.text = "放下卡牌"
 	btn_cancel_hand.icon = ICO_CROSS
-	btn_cancel_hand.custom_minimum_size = Vector2(240, 46)
+	btn_cancel_hand.visible = false
+	btn_cancel_hand.custom_minimum_size = Vector2(180, 44)
 	btn_cancel_hand.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	btn_cancel_hand.focus_mode = Control.FOCUS_NONE
 	btn_cancel_hand.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn_cancel_hand.add_theme_font_size_override("font_size", 13)
+	btn_cancel_hand.add_theme_font_size_override("font_size", 14)
 	btn_cancel_hand.pressed.connect(func(): game.clear_hand_selection())
 	hbox.add_child(btn_cancel_hand)
 
-	lbl_footer_guide = Label.new()
-	if _is_pve():
-		lbl_footer_guide.text = "◆ 经典 PVE 操作：在左侧答题解锁植物卡 → 点顶部木托盘植物卡（或按住拖拽）→ 点击草坪任意 1~9 列格子种植！右键随时取消选卡"
-	else:
-		lbl_footer_guide.text = "◆ 植物放置：点植物卡 → 点草坪左侧1~5列绿格\n◆ 僵尸放置：点僵尸卡 → 点草坪任意一行（在该行最后一格出怪）"
-	lbl_footer_guide.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl_footer_guide.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl_footer_guide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_footer_guide.add_theme_font_size_override("font_size", 14 if _is_pve() else 13)
-	lbl_footer_guide.add_theme_color_override("font_color", Color(0.80, 0.92, 1.0))
-	hbox.add_child(lbl_footer_guide)
+	var foot_spacer := Control.new()
+	foot_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hbox.add_child(foot_spacer)
 
 	zombie_row_buttons.clear()
 	if _is_pve():
 		return
-	var z_quick_wrap := VBoxContainer.new()
-	z_quick_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
-	z_quick_wrap.add_theme_constant_override("separation", 3)
-	hbox.add_child(z_quick_wrap)
-
-	var lbl_zq := Label.new()
-	lbl_zq.text = "僵尸快捷选行（也可直接点击草坪对应行）："
-	lbl_zq.add_theme_font_size_override("font_size", 11)
-	lbl_zq.add_theme_color_override("font_color", Color(0.84, 0.72, 0.98))
-	z_quick_wrap.add_child(lbl_zq)
 
 	var row_bar := HBoxContainer.new()
-	row_bar.add_theme_constant_override("separation", 5)
-	z_quick_wrap.add_child(row_bar)
+	row_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row_bar.add_theme_constant_override("separation", 8)
+	hbox.add_child(row_bar)
 	for r in range(5):
 		var rb := Button.new()
 		rb.text = "第%d行" % (r + 1)
-		rb.custom_minimum_size = Vector2(66, 36)
+		rb.custom_minimum_size = Vector2(82, 42)
 		rb.focus_mode = Control.FOCUS_NONE
 		rb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		rb.add_theme_font_size_override("font_size", 13)
+		rb.add_theme_font_size_override("font_size", 14)
 		_apply_btn_color(rb, Color(0.28, 0.15, 0.42), Color(0.62, 0.38, 0.86))
 		var row_idx := r
 		rb.pressed.connect(func():
@@ -3006,77 +2970,13 @@ func _create_spin_field(dict_ref: Dictionary, field_key: String, label_txt: Stri
 
 
 # ==============================================================================
-# 规则指南弹窗 + 胜负结算弹窗 + 本地文件选择器
+# 独立全屏玩法介绍界面 + 胜负结算弹窗 + 本地文件选择器
 # ==============================================================================
 func _build_modals_and_dialogs() -> void:
-	# 1) 课堂规则与操作指南弹窗
-	guide_modal = ColorRect.new()
-	guide_modal.visible = false
-	guide_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
-	guide_modal.color = Color(0, 0, 0, 0.74)
-	ui_root.add_child(guide_modal)
-
-	var gm_box := PanelContainer.new()
-	gm_box.position = Vector2(410, 140)
-	gm_box.size = Vector2(940, 700)
-	gm_box.add_theme_stylebox_override("panel", _make_box(Color(0.08, 0.12, 0.18, 0.99), Color(0.95, 0.78, 0.30), 2, 14, 24, 20))
-	guide_modal.add_child(gm_box)
-
-	var gm_v := VBoxContainer.new()
-	gm_v.add_theme_constant_override("separation", 14)
-	gm_box.add_child(gm_v)
-
-	var gm_head := HBoxContainer.new()
-	gm_v.add_child(gm_head)
-	var gm_title := Label.new()
-	gm_title.text = "★ 植物大战僵尸 · 课堂答题 PVE 经典版玩法指南" if _is_pve() else "★ 植物大战僵尸 · 课堂双人 PVP 玩法与双面板指南"
-	gm_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gm_title.add_theme_font_size_override("font_size", 21)
-	gm_title.add_theme_color_override("font_color", Color(1.0, 0.90, 0.36))
-	gm_head.add_child(gm_title)
-
-	var btn_close_gm := Button.new()
-	btn_close_gm.text = "我知道了"
-	btn_close_gm.icon = ICO_CHECK
-	btn_close_gm.custom_minimum_size = Vector2(118, 38)
-	_apply_btn_color(btn_close_gm, Color(0.16, 0.52, 0.28), Color(0.42, 0.92, 0.56))
-	btn_close_gm.pressed.connect(func(): guide_modal.visible = false)
-	gm_head.add_child(btn_close_gm)
-
-	var gm_body := Label.new()
-	gm_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	gm_body.add_theme_font_size_override("font_size", 15)
-	gm_body.add_theme_color_override("font_color", Color(0.90, 0.95, 1.0))
-	if _is_pve():
-		gm_body.text = """【一、经典 PVE 冒险闯关（全 5 大关 50 关完整收录）】
-1. 完整 50 关冒险地图（点顶栏绿色【冒险选关】任意切换）：
-   · 第1大关 1-1~1-10 前院白天（5行草坪） · 第2大关 2-1~2-10 前院黑夜（墓碑夜战）
-   · 第3大关 3-1~3-10 后院泳池（6行水陆+睡莲） · 第4大关 4-1~4-10 黑夜浓雾（4-10雷雨夜）
-   · 第5大关 5-1~5-10 屋顶决战（5行斜面花盆 + 5-10 终极僵王博士 Boss 战！）
-2. 全 48 种植物自由选卡：在【冒险选关】弹窗中可点【自由选卡(48选7)】，任选全部 48 种经典植物（含 8 张紫卡升级植物）组合出战；也支持直接使用每关推荐 7 卡阵容！
-3. 答题解锁植物（模式 A）：每关 7 张植物卡默认锁定，左侧答对 1 题永久解锁目标卡；全解锁后答对直接领额外阳光！向日葵/阳光菇/双子向日葵产出的阳光自动入账。
-4. 答题时游戏速度可调：顶栏【答题:0.5x】支持循环切换（暂停0x / 0.25x / 0.5x / 0.75x / 原速1x，老师面板可精调 0.0~2.0），移入答题区自动减速/暂停，移回草坪立即恢复。
-5. 丝滑纯鼠标操作：点顶部植物卡（或按住拖拽）→ 点击草坪合法格子种植（泳池需睡莲、屋顶需花盆）；右键随时取消。
-
-【二、老师调试与题库面板（点击右上角金色按钮进入）】
-1. 题库增删改查：随时新增/修改题目、切换 5 大学科题库、开启【全题四选一】或导入导出 TXT/CSV/JSON。
-2. 全 48 植物 & 全 20 经典僵尸数值调整：默认显示本关阵容，一键展开全部 48 种植物与 20 种僵尸，支持实时微调费用/血量/护甲/移速/波次倍率！"""
-	else:
-		gm_body.text = """【一、学生对战面板（纯净课堂对战视图）】
-1. 双方水晶胜负：植物方守护左侧【植物生命水晶】，僵尸方守护右侧【僵尸暗影水晶】，先击碎对方水晶者获胜！
-2. 僵尸肉身挡弹：植物常态向右射击；若该行有僵尸推进，僵尸会替水晶挡下子弹；若该行无僵尸阻挡，子弹将直击僵尸水晶！
-3. 异题答题开卡：开局双方卡牌默认锁定，左右双方同时抽取不同题目，每答对 1 题永久解锁目标卡牌（点击其它锁卡可切换目标）。
-4. 答题时游戏速度可调：顶栏设有【答题:0.5x】快捷档位（支持 暂停0x / 0.25x / 0.5x / 0.75x / 原速1x，并在老师调试面板支持 0.0~2.0 精细调节）；鼠标移入任一侧答题区或聚焦答题框时自动生效，移回草坪立即恢复常态倍速！
-5. 丝滑鼠标放置（支持【点击放置】与【按住拖拽放置】两种手感）：
-   · 种植物：点顶部已解锁植物卡 → 点击草坪左半场第 1~5 列绿色格子即可种植；点【铲子】再点植物可铲除。
-   · 放僵尸：点顶部已解锁僵尸卡 → 鼠标移到草坪任意一行即可选中整行，点击该行任意位置即在该行最后一格（第9格）出怪！
-   · 取消选中：鼠标右键点击任意处，或点击草坪下方【放下卡牌/铲子】按钮。
-
-【二、老师调试与题库面板（点击右上角金色按钮进入）】
-1. 进入老师面板时后台对局会自动暂停，点击【返回学生对战】即可无缝恢复对局。
-2. 题库增删改查：可随时添加新题、逐条修改现有题目与答案、定向发题、一键切换 5 大学科预设，或导入导出 TXT/CSV/JSON 题库。
-3. 数值与模式调试：一键切换【标准局 / 闪电局 / 拉锯局 / 全卡解锁体验局】，并支持鼠标微调全部植物、僵尸、双水晶与经济数值！"""
-	gm_v.add_child(gm_body)
+	# 1) 独立全屏【玩法介绍与操作说明】界面
+	guide_screen = PvpGuideScreen.new()
+	guide_screen.closed.connect(close_guide_screen)
+	ui_root.add_child(guide_screen)
 
 	# 2) 游戏胜负结算弹窗
 	gameover_modal = ColorRect.new()
@@ -3866,62 +3766,40 @@ func _refresh_all_state() -> void:
 	else:
 		shovel_holder.add_theme_stylebox_override("panel", _make_box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 6, 0, 0))
 
-	# 顶部状态提示与底部手持操作栏联动
+	# 底部手持取消按钮（仅在拿起卡牌/铲子时显示，常态隐藏零干扰）
 	if game.is_shovel_selected:
-		btn_cancel_hand.disabled = false
-		btn_cancel_hand.text = "放下【铲子】(或右键)"
+		btn_cancel_hand.visible = true
+		btn_cancel_hand.text = "放下铲子"
 		_apply_btn_color(btn_cancel_hand, Color(0.55, 0.22, 0.20), Color(1.0, 0.86, 0.28))
-		lbl_battle_header_hint.text = "★ 当前手持【铲子】→ 请点击草坪上已种植的植物将其铲除（右键取消）"
-		lbl_battle_header_hint.add_theme_color_override("font_color", Color(1.0, 0.78, 0.55))
-		lbl_footer_guide.text = "★ 已拿起【铲子】→ 鼠标移到草坪已有植物上点击左键即可铲除（右键取消）"
 	elif game.selected_plant_id != -1:
-		var pn := str(PvpSession.cfg["plants"][str(game.selected_plant_id)].get("name", "植物"))
-		btn_cancel_hand.disabled = false
-		btn_cancel_hand.text = "放下【%s】(或右键)" % pn
+		var pn := str(PvpSession.cfg["plants"][str(game.selected_plant_id)].get("short", PvpSession.cfg["plants"][str(game.selected_plant_id)].get("name", "植物")))
+		btn_cancel_hand.visible = true
+		btn_cancel_hand.text = "放下【%s】" % pn
 		_apply_btn_color(btn_cancel_hand, Color(0.18, 0.46, 0.26), Color(0.45, 0.98, 0.60))
-		if _is_pve():
-			lbl_battle_header_hint.text = "★ 已选中【%s】→ 请点击草坪任意绿色格子种植（右键取消）" % pn
-			lbl_footer_guide.text = "★ 已拿起植物【%s】→ 鼠标移到草坪任意 1~9 列格子，单击左键立即种植！" % pn
-		else:
-			lbl_battle_header_hint.text = "★ 已选中【%s】→ 请点击草坪左侧第 1~5 列绿色发光格子种植（右键取消）" % pn
-			lbl_footer_guide.text = "★ 已拿起植物【%s】→ 鼠标移到草坪左半场绿色格子（1~5列），单击左键立即种植！" % pn
-		lbl_battle_header_hint.add_theme_color_override("font_color", Color(0.52, 1.0, 0.68))
 	elif not _is_pve() and game.selected_zombie_id != -1:
-		var zn := str(PvpSession.cfg["zombies"][str(game.selected_zombie_id)].get("name", "僵尸"))
-		btn_cancel_hand.disabled = false
-		btn_cancel_hand.text = "放下【%s】(或右键)" % zn
+		var zn := str(PvpSession.cfg["zombies"][str(game.selected_zombie_id)].get("short", PvpSession.cfg["zombies"][str(game.selected_zombie_id)].get("name", "僵尸")))
+		btn_cancel_hand.visible = true
+		btn_cancel_hand.text = "放下【%s】" % zn
 		_apply_btn_color(btn_cancel_hand, Color(0.42, 0.20, 0.62), Color(0.88, 0.56, 1.0))
-		lbl_battle_header_hint.text = "★ 已选中【%s】→ 点击草坪任意一行即可选中，僵尸将在该行最后一格出怪！" % zn
-		lbl_battle_header_hint.add_theme_color_override("font_color", Color(0.92, 0.68, 1.0))
-		lbl_footer_guide.text = "★ 已拿起僵尸【%s】→ 鼠标移到草坪任意一行（1~5行）单击左键，即在该行最后一格出怪！" % zn
 	else:
-		btn_cancel_hand.disabled = true
-		btn_cancel_hand.text = "当前未拿起卡牌"
-		_apply_btn_color(btn_cancel_hand, Color(0.12, 0.16, 0.20), Color(0.26, 0.34, 0.42), Color(0.62, 0.70, 0.78))
-		if _is_pve():
-			lbl_battle_header_hint.text = "◆ 左侧答题解锁植物卡 → 在草坪任意格子布阵，击退全部波次僵尸保卫家园！"
-			lbl_footer_guide.text = "◆ 经典 PVE 操作：在左侧答题解锁植物卡 → 点顶部木托盘植物卡（或按住拖拽）→ 点击草坪任意 1~9 列格子种植！右键取消"
-		else:
-			lbl_battle_header_hint.text = "◆ 两侧独立答题解锁卡牌 → 摧毁对方基地水晶获胜！"
-			lbl_footer_guide.text = "◆ 植物放置：点植物卡 → 点草坪左侧1~5列绿格   |   ◆ 僵尸放置：点僵尸卡 → 点草坪任意一行（在该行最后一格出怪）"
-		lbl_battle_header_hint.add_theme_color_override("font_color", Color(0.84, 0.93, 1.0))
+		btn_cancel_hand.visible = false
 
 	if _is_pve():
 		if is_instance_valid(btn_open_levels):
-			btn_open_levels.text = "冒险选关(%d/50)" % PvpSession.get_cleared_count()
+			btn_open_levels.text = "选关(%d/50)" % PvpSession.get_cleared_count()
 		if is_instance_valid(lbl_pve_wave_title):
-			lbl_pve_wave_title.text = "★ " + game.pve_status_text
+			lbl_pve_wave_title.text = game.pve_status_text
 		if is_instance_valid(lbl_pve_wave_sub):
 			if bool(game.current_level.get("is_boss", false)):
 				var binfo := game.get_pve_boss_hp_info()
-				lbl_pve_wave_sub.text = "僵王博士血量：%d / %d  |  场上僵尸：%d" % [binfo["hp"], binfo["max_hp"], game.get_pve_alive_zombies()]
+				lbl_pve_wave_sub.text = "僵王 %d / %d  |  僵尸 %d" % [binfo["hp"], binfo["max_hp"], game.get_pve_alive_zombies()]
 			else:
-				lbl_pve_wave_sub.text = "场上僵尸：%d  |  已消灭：%d" % [game.get_pve_alive_zombies(), game.pve_zombies_killed]
+				lbl_pve_wave_sub.text = "僵尸 %d  |  击杀 %d" % [game.get_pve_alive_zombies(), game.pve_zombies_killed]
 		if is_instance_valid(lbl_pve_mower_pill):
 			var mowers_left := game.get_pve_lawnmowers_left()
 			var mowers_total := game.get_row_count()
 			var mowers_enabled := bool(PvpSession.cfg["global"].get("pve_enable_lawnmowers", true))
-			lbl_pve_mower_pill.text = ("小推车：%d / %d" % [mowers_left, mowers_total]) if mowers_enabled else "小推车：已关闭"
+			lbl_pve_mower_pill.text = ("小推车 %d/%d" % [mowers_left, mowers_total]) if mowers_enabled else "小推车 关"
 		_update_pve_wave_progress_live()
 	else:
 		var z_sel := (game.selected_zombie_id != -1)
@@ -4058,22 +3936,6 @@ func _refresh_unlock_target_box(side: String) -> void:
 		if map[cid]["unlocked"]:
 			unlocked_cnt += 1
 
-	var ob_box: PanelContainer = ui["onboard_box"]
-	var ob_lbl: Label = ui["onboard_lbl"]
-	if unlocked_cnt == 0:
-		ob_box.add_theme_stylebox_override("panel", _make_box(Color(0.22, 0.17, 0.05, 0.96), Color(1.0, 0.84, 0.26), 1, 6, 8, 4))
-		ob_lbl.text = "★ 第1步：答对下方题目，解锁首张卡牌！"
-		ob_lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.36))
-	elif unlocked_cnt < order.size():
-		var ac := Color(0.25, 0.85, 0.45) if is_plant else Color(0.76, 0.46, 0.98)
-		ob_box.add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.12, 0.16, 0.92), ac.darkened(0.2), 1, 6, 8, 4))
-		ob_lbl.text = "◆ 已解锁卡牌：%d / %d 张（点顶部卡牌出战）" % [unlocked_cnt, order.size()]
-		ob_lbl.add_theme_color_override("font_color", ac.lightened(0.3))
-	else:
-		ob_box.add_theme_stylebox_override("panel", _make_box(Color(0.10, 0.24, 0.14, 0.95), Color(0.42, 0.96, 0.58), 1, 6, 8, 4))
-		ob_lbl.text = "★ 7 张王牌已全部解锁！继续答题直接领资源"
-		ob_lbl.add_theme_color_override("font_color", Color(0.55, 1.0, 0.68))
-
 	var slot: Control = ui["target_slot"]
 	for ch in slot.get_children():
 		ch.queue_free()
@@ -4082,9 +3944,9 @@ func _refresh_unlock_target_box(side: String) -> void:
 	if tid == -1 or map.get(tid, {}).get("unlocked", true):
 		slot.add_child(_make_icon_rect(TEX_SUN if is_plant else TEX_BRAIN, Vector2(46, 62)))
 		(ui["target_ico"] as TextureRect).texture = ICO_CHECK
-		(ui["target_name"] as Label).text = "全部 7 张卡牌已解锁！"
+		(ui["target_name"] as Label).text = "已全部解锁 (%d/%d)" % [unlocked_cnt, order.size()]
 		var bonus := int(g_cfg.get("quiz_bonus_sun" if is_plant else "quiz_bonus_brain", 75))
-		(ui["target_desc"] as Label).text = "继续答对每题额外奖励 +%d %s！" % [bonus, "阳光" if is_plant else "大脑"]
+		(ui["target_desc"] as Label).text = "答对 +%d %s" % [bonus, "阳光" if is_plant else "大脑"]
 	else:
 		var preview_card := _instantiate_native_seed_card(side, tid)
 		if preview_card != null:
@@ -4095,13 +3957,16 @@ func _refresh_unlock_target_box(side: String) -> void:
 		var need := maxi(1, int(u.get("unlock_questions", 1)))
 		var prog: int = map[tid]["progress"]
 		(ui["target_ico"] as TextureRect).texture = ICO_TARGET
-		(ui["target_name"] as Label).text = "待解锁：%s (%d/%d题)" % [u["name"], prog, need]
-		(ui["target_desc"] as Label).text = "%s（点顶部锁卡切换目标）" % str(u.get("desc", ""))
+		(ui["target_name"] as Label).text = "目标：%s (%d/%d)" % [u["name"], prog, need]
+		(ui["target_desc"] as Label).text = "已解锁 %d / %d" % [unlocked_cnt, order.size()]
 
 
 func _on_match_ended(winner: String) -> void:
 	if is_instance_valid(teacher_panel) and teacher_panel.visible:
 		teacher_panel.visible = false
+		student_panel.visible = true
+	if is_instance_valid(guide_screen) and guide_screen.visible:
+		guide_screen.visible = false
 		student_panel.visible = true
 	var qs := PvpSession.quiz_stats
 	if _is_pve():
@@ -4110,7 +3975,7 @@ func _on_match_ended(winner: String) -> void:
 		var next_id := PveLevels.get_next_level_id(lid)
 		var is_boss := bool(game.current_level.get("is_boss", false))
 		if is_instance_valid(btn_open_levels):
-			btn_open_levels.text = "冒险选关(%d/50)" % PvpSession.get_cleared_count()
+			btn_open_levels.text = "选关(%d/50)" % PvpSession.get_cleared_count()
 		if winner == "plant":
 			if is_boss:
 				lbl_winner_title.text = "★ 恭喜击败僵王博士！第 %s 关通关！" % lid
